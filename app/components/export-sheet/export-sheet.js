@@ -1,5 +1,6 @@
 import { AppElement } from '../../../_lib/core/app-element.js';
 import { t } from '../../../_lib/core/strings.js';
+import { optionRowStyles } from '../../utils/option-row.js';
 import '../../../_lib/modules/modal-dialog/modal-dialog.js';
 
 class ExportSheet extends AppElement {
@@ -9,58 +10,7 @@ class ExportSheet extends AppElement {
         /* Consistent modal padding across the app: --space-5 on both axes. */
         #sheet { --space-6: var(--space-5); }
 
-        .option-row {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          inline-size: 100%;
-          min-block-size: var(--touch-target-lg);
-          border-block-start: 0.5px solid var(--color-border);
-          cursor: pointer;
-          font-size: var(--font-size-body);
-          font-weight: var(--font-weight-medium);
-          gap: var(--space-3);
-        }
-
-        .option-row input[type="checkbox"] {
-          --_toggle-w:     44px;
-          --_toggle-h:     26px;
-          --_thumb-size:   20px;
-          --_thumb-offset: 3px;
-          --_thumb-bg:     white;
-
-          appearance: none;
-          inline-size: var(--_toggle-w);
-          block-size: var(--_toggle-h);
-          border-radius: var(--radius-full);
-          background: var(--color-border);
-          border: none;
-          cursor: pointer;
-          flex-shrink: 0;
-          position: relative;
-          transition: background 0.2s;
-        }
-
-        .option-row input[type="checkbox"]::after {
-          content: '';
-          position: absolute;
-          inset-block-start: var(--_thumb-offset);
-          inset-inline-start: var(--_thumb-offset);
-          inline-size: var(--_thumb-size);
-          block-size: var(--_thumb-size);
-          border-radius: 50%;
-          background: var(--_thumb-bg);
-          box-shadow: var(--shadow-card);
-          transition: inset-inline-start 0.2s;
-        }
-
-        .option-row input[type="checkbox"]:checked {
-          background: var(--color-accent);
-        }
-
-        .option-row input[type="checkbox"]:checked::after {
-          inset-inline-start: calc(var(--_toggle-w) - var(--_thumb-size) - var(--_thumb-offset));
-        }
+        ${optionRowStyles()}
 
         .copy-btn {
           display: block;

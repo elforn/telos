@@ -444,6 +444,39 @@ export function isLoggedOn(goal, iso = todayISO()) {
   return !!goal?.tracking?.entries?.includes(iso);
 }
 
+// ── Progress reset ───────────────────────────────────────────────────────────
+// Strips everything a goal has recorded about its own progress, leaving its
+// definition (title, notes, type, target, reminderDays, tags, dueDate, colour)
+// untouched. Used when a goal is copied or moved into a different year, where
+// the log it accumulated under the old one says nothing true about the new one
+// — see goal-dialog's move view and bottom-nav's handoff landing.
+//
+// Clears all three progress fields regardless of which one the current type
+// actually reads, deliberately: switching type never drops the inactive side
+// (see this file's header), so a goal that was weekly before it became a
+// percentage still carries dormant entries that would reappear the moment the
+// type switched back. A reset that left those behind wouldn't be a reset.
+//
+// `target`/`reminderDays` stay: they are the goal's *definition* ("3x a week",
+// "Mon/Wed/Fri"), not a record of what happened. `aggValue` stays too — it is
+// machine-written and reconcileAggregates rewrites it from the members on the
+// next pass, so zeroing it here would only show a wrong number until then.
+export function resetProgress(goal) {
+  const tr = goal?.tracking;
+  if (!tr) return goal;
+  return { ...goal, tracking: { ...tr, value: 0, entries: [], history: [] } };
+}
+
+// Whether a reset would actually change anything — i.e. whether this type
+// records progress at all. Countdown derives its percentage purely from
+// startDate -> dueDate, and aggregate reads its members' values, so neither
+// has anything of its own to clear. The UI hides the reset affordance for
+// them rather than offering a switch that visibly does nothing.
+export function hasResettableProgress(goal) {
+  const type = goal?.tracking?.type;
+  return !!type && type !== 'countdown' && type !== 'aggregate';
+}
+
 // ── Period math ──────────────────────────────────────────────────────────────
 // Weeks are ISO weeks (Mon–Sun). Parses YYYY-MM-DD as local-date components
 // (matching today-iso.js) rather than `new Date(iso)`, which is UTC and can

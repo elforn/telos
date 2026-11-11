@@ -7,7 +7,8 @@ import {
   weekDayStates, recentWeekStates, isOverAllowance, currentAllowanceSpent,
   countdownValue, countdownDaysRemaining,
   PERIOD_WINDOW, DOT_WINDOW, TARGET_LIMITS, DEFAULT_TARGET,
-  targetLimitsFor, completesByScore, isActiveForUrgency} from '../../app/utils/tracking.js';
+  targetLimitsFor, completesByScore, isActiveForUrgency,
+  resetProgress, hasResettableProgress} from '../../app/utils/tracking.js';
 
 function pct(value) { return { tracking: { type: 'percentage', value } }; }
 function weekly(target, entries) { return { tracking: { type: 'weekly', target, entries } }; }
@@ -992,5 +993,85 @@ describe('tracking — completesByScore / isActiveForUrgency', () => {
     expect(isActiveForUrgency(dated({ type: 'percentage', value: 99 }, '2026-08-12'))).toBe(true);
     const done = dated({ type: 'daycount', target: 2, entries: ['2026-01-01', '2026-01-02'] }, '2026-08-12');
     expect(isActiveForUrgency(done, '2026-08-12')).toBe(false);
+  });
+});
+
+describe('tracking — resetProgress', () => {
+  it('clears entries for an entry-based goal, leaving the target behind', () => {
+    const g = weekly(3, ['2026-06-01', '2026-06-03']);
+    const out = resetProgress(g);
+    expect(out.tracking.entries).toEqual([]);
+    expect(out.tracking.target).toBe(3);
+    expect(out.tracking.type).toBe('weekly');
+  });
+
+  it('clears both value and history for a percentage goal', () => {
+    const g = setPercent(setPercent(pct(0), 40, '2026-06-01'), 70, '2026-06-02');
+    expect(percentValue(g)).toBe(70);
+    const out = resetProgress(g);
+    expect(out.tracking.value).toBe(0);
+    expect(out.tracking.history).toEqual([]);
+    expect(percentValue(out)).toBe(0);
+  });
+
+  it('clears the dormant side too, so switching type back cannot resurrect it', () => {
+    // A goal that has been a percentage and a weekly at different points
+    // carries both — a reset that only cleared the live one would silently
+    // restore the other on the next type switch.
+    const g = { tracking: { type: 'percentage', value: 80, history: [{ date: '2026-06-01', value: 80 }],
+                            target: 3, entries: ['2026-06-01'] } };
+    const out = resetProgress(g);
+    expect(out.tracking.entries).toEqual([]);
+    expect(out.tracking.history).toEqual([]);
+    expect(out.tracking.value).toBe(0);
+  });
+
+  it('leaves everything that defines the goal rather than records it', () => {
+    const g = { id: 'a', title: 'Run', notes: 'n', tags: ['fit'], color: '#abc', dueDate: '2026-12-31',
+                tracking: { type: 'weekly', target: 5, entries: ['2026-06-01'], reminderDays: ['mon', 'wed'] } };
+    const out = resetProgress(g);
+    expect(out).toMatchObject({
+      id: 'a', title: 'Run', notes: 'n', tags: ['fit'], color: '#abc', dueDate: '2026-12-31',
+    });
+    expect(out.tracking.target).toBe(5);
+    expect(out.tracking.reminderDays).toEqual(['mon', 'wed']);
+  });
+
+  it('does not touch aggValue — reconcileAggregates rewrites it from the members', () => {
+    const g = { tracking: { type: 'aggregate', members: [{ year: '2026', section: 'focus', goalId: 'x' }], aggValue: 42 } };
+    expect(resetProgress(g).tracking.aggValue).toBe(42);
+  });
+
+  it('does not mutate the goal it is given', () => {
+    const g = weekly(3, ['2026-06-01']);
+    resetProgress(g);
+    expect(g.tracking.entries).toEqual(['2026-06-01']);
+  });
+
+  it('returns the goal untouched when there is no tracking at all', () => {
+    const g = { id: 'a', title: 'Run' };
+    expect(resetProgress(g)).toBe(g);
+  });
+});
+
+describe('tracking — hasResettableProgress', () => {
+  it('is true for every type that records progress of its own', () => {
+    expect(hasResettableProgress(pct(50))).toBe(true);
+    expect(hasResettableProgress(weekly(3, []))).toBe(true);
+    expect(hasResettableProgress(monthly(4, []))).toBe(true);
+    expect(hasResettableProgress(decreasing(1, []))).toBe(true);
+    expect(hasResettableProgress({ tracking: { type: 'daycount', target: 50, entries: [] } })).toBe(true);
+  });
+
+  it('is false for countdown and aggregate, whose values are derived', () => {
+    // Countdown reads startDate -> dueDate; aggregate reads its members. A
+    // switch for either would visibly do nothing.
+    expect(hasResettableProgress(countdown('2026-01-01', '2026-12-31'))).toBe(false);
+    expect(hasResettableProgress({ tracking: { type: 'aggregate', members: [] } })).toBe(false);
+  });
+
+  it('is false when there is no tracking at all', () => {
+    expect(hasResettableProgress({ id: 'a' })).toBe(false);
+    expect(hasResettableProgress(undefined)).toBe(false);
   });
 });

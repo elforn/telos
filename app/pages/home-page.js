@@ -20,7 +20,7 @@ import { icons } from '../icons.js';
 import { tagColor } from '../utils/tag-color.js';
 import { matchesGoalDateBucket } from '../utils/frequency-urgency.js';
 import { yearDeadlinesLevel } from '../utils/deadline-visibility.js';
-import { percentValue, setPercent, clearPercentAt, logEntry, unlogEntry, isLoggedOn, isActiveForUrgency } from '../utils/tracking.js';
+import { percentValue, setPercent, clearPercentAt, logEntry, unlogEntry, isLoggedOn, isActiveForUrgency, resetProgress } from '../utils/tracking.js';
 import { filterBarStyles, filterBarMarkup } from '../utils/filter-bar.js';
 import { buildGoalHandoff, buildYearHandoff, shareHandoff } from '../utils/handoff.js';
 import { shareMarkdown } from '../utils/share-markdown.js';
@@ -975,12 +975,14 @@ class HomePage extends AppElement {
     // ── Goal move / copy to year+section ──────────────────────────────────────
 
     this._onGoalMove = e => {
-      const { goal, fromYear, fromSection, toYear, toSection, copy } = e.detail;
+      const { goal, fromYear, fromSection, toYear, toSection, copy, resetProgress: reset } = e.detail;
+      const label = t(`goal-dialog.move-section-${toSection}`);
       const goals  = getState().goals ?? {};
       const fromYg = goals[fromYear] ?? {};
       const toYg   = goals[toYear]   ?? {};
       const source  = fromYg[fromSection] ?? [];
-      const newGoal = copy ? { ...goal, id: crypto.randomUUID() } : goal;
+      const landed  = reset ? resetProgress(goal) : goal;
+      const newGoal = copy ? { ...landed, id: crypto.randomUUID() } : landed;
       const newFrom = copy ? source : source.filter(g => g.id !== goal.id);
       const newTo   = [...(toYg[toSection] ?? []), newGoal];
       const sameYear = fromYear === toYear;
@@ -992,8 +994,13 @@ class HomePage extends AppElement {
         updated[toYear]   = { ...toYg,   [toSection]:  newTo  };
       }
       setState('goals', updated);
-      const label = t(`goal-dialog.move-section-${toSection}`);
-      toast(t(copy ? 'home.toast-goal-copied' : 'home.toast-goal-moved', { section: label }), 'success');
+      // Undoable since the reset switch landed: moving a goal back used to be
+      // the undo, but a move that also cleared the log has nothing to move
+      // back. Hand-rolled rather than withUndo (which hardcodes 'info') so
+      // this keeps the 'success' styling it has always had — the same
+      // snapshot-then-toast shape _onGoalCreated above uses.
+      toast(t(copy ? 'home.toast-goal-copied' : 'home.toast-goal-moved', { section: label }), 'success',
+        { action: { label: t('undo.button'), onClick: () => setState('goals', goals) } });
     };
     this.listen(this._dialog, 'goal-move', this._onGoalMove);
 

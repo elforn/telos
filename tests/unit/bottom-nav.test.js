@@ -1302,6 +1302,67 @@ describe('bottom-nav — slice-handoff import routing', () => {
     });
   });
 
+  it('offers a clear-progress switch on the goal landing, off on arrival', async () => {
+    vi.spyOn(syncModule, 'previewImport').mockResolvedValue({
+      type: 'simple',
+      payload: { __telosHandoff: true, kind: 'goal',
+                 goal: { id: 'g1', title: 'Gym', tags: [], tracking: { type: 'weekly', target: 3, entries: ['2026-06-01'] } } },
+      blobs: [],
+    });
+    const el = mount();
+    await el._openImportFile(fakeFile());
+    expect(el.shadowRoot.querySelector('#goal-landing-reset-block').hidden).toBe(false);
+    expect(el.shadowRoot.querySelector('#goal-landing-reset-check').checked).toBe(false);
+  });
+
+  it('hides the switch for a countdown goal, which records no progress of its own', async () => {
+    vi.spyOn(syncModule, 'previewImport').mockResolvedValue({
+      type: 'simple',
+      payload: { __telosHandoff: true, kind: 'goal',
+                 goal: { id: 'g1', title: 'Year', tags: [], dueDate: '2026-12-31', tracking: { type: 'countdown', startDate: '2026-01-01' } } },
+      blobs: [],
+    });
+    const el = mount();
+    await el._openImportFile(fakeFile());
+    expect(el.shadowRoot.querySelector('#goal-landing-reset-block').hidden).toBe(true);
+  });
+
+  it('keeps the sender\'s log by default', async () => {
+    vi.spyOn(syncModule, 'previewImport').mockResolvedValue({
+      type: 'simple',
+      payload: { __telosHandoff: true, kind: 'goal',
+                 goal: { id: 'g1', title: 'Gym', tags: [], tracking: { type: 'weekly', target: 3, entries: ['2026-06-01'] } } },
+      blobs: [],
+    });
+    const el = mount();
+    await el._openImportFile(fakeFile());
+    el.shadowRoot.querySelector('#import-goal-confirm').click();
+    await vi.waitFor(() => {
+      const landed = Object.values(getState().goals).flatMap(y => y.capstone ?? []);
+      expect(landed[0]?.tracking.entries).toEqual(['2026-06-01']);
+    });
+  });
+
+  it('drops the sender\'s log when the switch is on, keeping the target', async () => {
+    vi.spyOn(syncModule, 'previewImport').mockResolvedValue({
+      type: 'simple',
+      payload: { __telosHandoff: true, kind: 'goal',
+                 goal: { id: 'g1', title: 'Gym', tags: [], tracking: { type: 'weekly', target: 3, entries: ['2026-06-01', '2026-06-03'] } } },
+      blobs: [],
+    });
+    const el = mount();
+    await el._openImportFile(fakeFile());
+    el.shadowRoot.querySelector('#goal-landing-reset-check').checked = true;
+    el.shadowRoot.querySelector('#import-goal-confirm').click();
+    await vi.waitFor(() => {
+      const landed = Object.values(getState().goals).flatMap(y => y.capstone ?? []);
+      expect(landed).toHaveLength(1);
+      expect(landed[0].tracking.entries).toEqual([]);
+      expect(landed[0].tracking.target).toBe(3);
+      expect(landed[0].title).toBe('Gym');
+    });
+  });
+
   it('shows an import-error message if merging the goal landing fails', async () => {
     _resetToast();
     vi.spyOn(syncModule, 'previewImport').mockResolvedValue({

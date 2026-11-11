@@ -3353,3 +3353,89 @@ describe('goal-dialog — aggregate membership', () => {
     localStorage.clear();
   });
 });
+
+describe('goal-dialog — move view: clear-progress switch', () => {
+  const weekly = { id: '1', title: 'Gym', tracking: { type: 'weekly', target: 3, entries: ['2026-06-01'] } };
+
+  function openMove(goal, year = '2026', section = 'milestones') {
+    const el = mount();
+    el.currentYear = Number(year);
+    el.open(goal, { year, section });
+    el.shadowRoot.querySelector('#action-move-btn').click();
+    return el;
+  }
+
+  it('offers the switch for a type that records progress', () => {
+    const el = openMove(weekly);
+    expect(el.shadowRoot.querySelector('#move-reset-block').hidden).toBe(false);
+  });
+
+  it('hides it for countdown and aggregate, which record nothing of their own', () => {
+    const cd = openMove({ id: '1', title: 'Year', dueDate: '2026-12-31', tracking: { type: 'countdown', startDate: '2026-01-01' } });
+    expect(cd.shadowRoot.querySelector('#move-reset-block').hidden).toBe(true);
+    const agg = openMove({ id: '2', title: 'Group', tracking: { type: 'aggregate', members: [] } });
+    expect(agg.shadowRoot.querySelector('#move-reset-block').hidden).toBe(true);
+  });
+
+  it('starts off, and is off again on a second visit to the view', () => {
+    const el = openMove(weekly);
+    const check = el.shadowRoot.querySelector('#move-reset-check');
+    expect(check.checked).toBe(false);
+    check.checked = true;
+    el.shadowRoot.querySelector('#move-back').click();
+    el.shadowRoot.querySelector('#action-move-btn').click();
+    expect(check.checked).toBe(false);
+  });
+
+  it('does not flip itself when the destination year changes', () => {
+    // Only the hint reacts to the year picker — see _updateMoveResetHint.
+    const el = openMove(weekly);
+    const sel = el.shadowRoot.querySelector('#move-year-select');
+    sel.value = '2027';
+    sel.dispatchEvent(new Event('change'));
+    expect(el.shadowRoot.querySelector('#move-reset-check').checked).toBe(false);
+  });
+
+  it('shows the carry-over hint only for a cross-year destination, naming the source year', () => {
+    const el = openMove(weekly);
+    const hint = el.shadowRoot.querySelector('#move-reset-hint');
+    expect(hint.hidden).toBe(true);
+    const sel = el.shadowRoot.querySelector('#move-year-select');
+    sel.value = '2027';
+    sel.dispatchEvent(new Event('change'));
+    expect(hint.hidden).toBe(false);
+    expect(hint.textContent).toContain('2026');
+    sel.value = '2026';
+    sel.dispatchEvent(new Event('change'));
+    expect(hint.hidden).toBe(true);
+  });
+
+  it('reports resetProgress:false on both CTAs while the switch is off', () => {
+    const el = openMove(weekly);
+    const events = [];
+    el.addEventListener('goal-move', e => events.push(e.detail));
+    el.shadowRoot.querySelector('#copy-btn').click();
+    expect(events[0].resetProgress).toBe(false);
+  });
+
+  it('reports resetProgress:true on Copy once the switch is on', () => {
+    const el = openMove(weekly);
+    el.shadowRoot.querySelector('#move-reset-check').checked = true;
+    const events = [];
+    el.addEventListener('goal-move', e => events.push(e.detail));
+    el.shadowRoot.querySelector('#copy-btn').click();
+    expect(events[0]).toMatchObject({ copy: true, resetProgress: true });
+  });
+
+  it('reports resetProgress:true on Move too — the switch serves both CTAs', () => {
+    const el = openMove(weekly);
+    const sel = el.shadowRoot.querySelector('#move-year-select');
+    sel.value = '2027';
+    sel.dispatchEvent(new Event('change'));
+    el.shadowRoot.querySelector('#move-reset-check').checked = true;
+    const events = [];
+    el.addEventListener('goal-move', e => events.push(e.detail));
+    el.shadowRoot.querySelector('#move-btn').click();
+    expect(events[0]).toMatchObject({ copy: false, resetProgress: true });
+  });
+});

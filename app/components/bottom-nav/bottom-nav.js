@@ -12,9 +12,10 @@ import { urgencyOf, mostUrgent, urgentCount, formatCount } from '../../utils/urg
 import { goalUrgencyOf } from '../../utils/frequency-urgency.js';
 import { collectUpcoming, collectHiddenUrgent, upcomingBadgeCount } from '../../utils/upcoming.js';
 import { yearDeadlinesLevel, listDeadlinesVisible } from '../../utils/deadline-visibility.js';
-import { isActiveForUrgency } from '../../utils/tracking.js';
+import { isActiveForUrgency, resetProgress, hasResettableProgress } from '../../utils/tracking.js';
 import { repairInstallation } from '../../../_lib/core/sw-manager/sw-repair.js';
 import { mergeStrategy } from '../../utils/merge-strategy.js';
+import { optionRowStyles } from '../../utils/option-row.js';
 import { backupBeforeRepair, LAST_EXPORT_KEY } from '../../utils/backup-before-repair.js';
 import { notifyAfterHour, setNotifyAfterHour } from '../../utils/notification-prefs.js';
 import { NotificationPrefs } from '../../../_lib/modules/notifications/notification-prefs.js';
@@ -550,6 +551,8 @@ class BottomNav extends AppElement {
           margin-block-end: var(--space-2);
         }
 
+        ${optionRowStyles()}
+
         .section-option {
           display: inline-flex;
           align-items: center;
@@ -732,6 +735,17 @@ class BottomNav extends AppElement {
                 ${t('goal-dialog.move-section-' + s)}
               </label>
             `).join('')}
+          </div>
+          <!-- Same switch the in-app move view offers, for the same reason:
+               a goal arriving from someone else's install carries their log,
+               which describes their year, not this one. Hidden for the two
+               types that record no progress — see hasResettableProgress. -->
+          <div id="goal-landing-reset-block" hidden>
+            <label class="option-row" id="goal-landing-reset-row">
+              <span>${t('sync.handoff-goal-reset-label')}</span>
+              <input type="checkbox" id="goal-landing-reset-check">
+            </label>
+            <p class="option-hint">${t('sync.handoff-goal-reset-hint')}</p>
           </div>
         </div>
         <button slot="footer" class="modal-btn" id="import-cancel"  hidden>${t('sync.import-cancel')}</button>
@@ -987,6 +1001,8 @@ class BottomNav extends AppElement {
     this._goalLanding      = this.shadowRoot.querySelector('#goal-landing');
     this._goalYearSelect   = this.shadowRoot.querySelector('#goal-landing-year-select');
     this._goalConfirmBtn   = this.shadowRoot.querySelector('#import-goal-confirm');
+    this._goalResetBlock   = this.shadowRoot.querySelector('#goal-landing-reset-block');
+    this._goalResetCheck   = this.shadowRoot.querySelector('#goal-landing-reset-check');
     this._handoffListPicker = this.shadowRoot.querySelector('#handoff-list-picker');
     this._shareTextDialog   = this.shadowRoot.querySelector('#share-text-dialog');
     this._shareTextDialog.draftKey = 'share-target';
@@ -1064,7 +1080,10 @@ class BottomNav extends AppElement {
       if (!this._parsed) return;
       const year = this._goalYearSelect.value;
       const section = this.shadowRoot.querySelector('input[name="handoff-goal-section"]:checked')?.value ?? 'focus';
-      const goal = { ...this._parsed.payload.goal, id: crypto.randomUUID() };
+      const incoming = this._goalResetCheck?.checked
+        ? resetProgress(this._parsed.payload.goal)
+        : this._parsed.payload.goal;
+      const goal = { ...incoming, id: crypto.randomUUID() };
       try {
         const imported = { goals: { [year]: { [section]: [goal] } } };
         await applyMerge({ type: 'simple', payload: imported, blobs: [] }, mergeStrategy);
@@ -1188,6 +1207,10 @@ class BottomNav extends AppElement {
     this._closeBtn.hidden       = true;
     this._goalLanding.hidden    = false;
     this._goalConfirmBtn.hidden = false;
+    // Off on every arrival, never remembered between imports — this is the
+    // switch that throws data away.
+    this._goalResetCheck.checked = false;
+    this._goalResetBlock.hidden  = !hasResettableProgress(this._parsed?.payload?.goal);
     this._populateGoalYearSelect();
   }
 

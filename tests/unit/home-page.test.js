@@ -1772,3 +1772,68 @@ describe('home-page — date filter covers every goal type', () => {
     await vi.waitFor(() => expect(shownIds(el)).toEqual(['open']));
   });
 });
+
+describe('home-page — goal move/copy with clear-progress', () => {
+  const logged = { id: 'g1', title: 'Gym', tracking: { type: 'weekly', target: 3, entries: ['2026-06-01', '2026-06-03'] } };
+
+  async function seed() {
+    await boot({ dbName: freshName(), initialState: { goals: {
+      '2026': { capstone: [], milestones: [structuredClone(logged)], wow: [], focus: [] },
+    }, images: {} } });
+    const el = mount(2026);
+    await vi.waitFor(() =>
+      expect(el.shadowRoot.querySelector('#milestone-list').querySelectorAll('goal-item').length).toBe(1)
+    );
+    return el;
+  }
+
+  function move(el, detail) {
+    el.shadowRoot.querySelector('#dialog').dispatchEvent(new CustomEvent('goal-move', {
+      bubbles: true, composed: true,
+      detail: { goal: structuredClone(logged), fromYear: '2026', fromSection: 'milestones', ...detail },
+    }));
+  }
+
+  it('carries the log across by default, exactly as before', async () => {
+    const el = await seed();
+    move(el, { toYear: '2027', toSection: 'milestones', copy: true, resetProgress: false });
+    await vi.waitFor(() =>
+      expect(getState().goals['2027'].milestones[0].tracking.entries).toEqual(['2026-06-01', '2026-06-03'])
+    );
+  });
+
+  it('lands a copy with an empty log when the switch was on, leaving the source intact', async () => {
+    const el = await seed();
+    move(el, { toYear: '2027', toSection: 'milestones', copy: true, resetProgress: true });
+    await vi.waitFor(() =>
+      expect(getState().goals['2027'].milestones[0].tracking.entries).toEqual([])
+    );
+    // The point of a copy: the original keeps its own history.
+    expect(getState().goals['2026'].milestones[0].tracking.entries).toEqual(['2026-06-01', '2026-06-03']);
+    expect(getState().goals['2027'].milestones[0].tracking.target).toBe(3);
+    expect(getState().goals['2027'].milestones[0].id).not.toBe('g1');
+  });
+
+  it('clears the log on a move too, and leaves nothing behind in the source section', async () => {
+    const el = await seed();
+    move(el, { toYear: '2027', toSection: 'focus', copy: false, resetProgress: true });
+    await vi.waitFor(() =>
+      expect(getState().goals['2027'].focus[0].tracking.entries).toEqual([])
+    );
+    expect(getState().goals['2026'].milestones).toEqual([]);
+    expect(getState().goals['2027'].focus[0].id).toBe('g1');
+  });
+
+  it('offers an Undo that puts the cleared log back', async () => {
+    _resetToast();
+    const el = await seed();
+    move(el, { toYear: '2027', toSection: 'focus', copy: false, resetProgress: true });
+    await vi.waitFor(() => expect(getState().goals['2026'].milestones).toEqual([]));
+    await vi.waitFor(() => expect(document.querySelector('#toast-container .socle-toast-btn')).toBeTruthy());
+    document.querySelector('#toast-container .socle-toast-btn').click();
+    await vi.waitFor(() =>
+      expect(getState().goals['2026'].milestones[0].tracking.entries).toEqual(['2026-06-01', '2026-06-03'])
+    );
+    expect(getState().goals['2027']?.focus ?? []).toEqual([]);
+  });
+});

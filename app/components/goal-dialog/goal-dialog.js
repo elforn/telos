@@ -10,11 +10,12 @@ import { pagesFor } from '../../utils/goal-analytics.js';
 import { icons } from '../../icons.js';
 import { installDialogSnapshot } from '../../utils/dialog-snapshot.js';
 import { installDraftToggle } from '../../utils/draft-toggle.js';
-import { percentHistory, historyValueAt, setPercent, clearPercentAt, DEFAULT_TARGET, WEEKDAYS, targetLimitsFor, isEntryType, isDecreasing, percentValue, currentPeriodCount, currentAllowanceSpent, countdownDaysRemaining } from '../../utils/tracking.js';
+import { percentHistory, historyValueAt, setPercent, clearPercentAt, DEFAULT_TARGET, WEEKDAYS, targetLimitsFor, isEntryType, isDecreasing, percentValue, currentPeriodCount, currentAllowanceSpent, countdownDaysRemaining, hasResettableProgress } from '../../utils/tracking.js';
 import { scheduledDayStates } from '../../utils/frequency-urgency.js';
 import { buildDayStrip, dayStripStyles } from '../../utils/day-strip.js';
 import { todayISO } from '../../utils/today-iso.js';
 import { swatches } from '../../utils/color-palette.js';
+import { optionRowStyles } from '../../utils/option-row.js';
 import { AGGREGATE_WEIGHT_LIMITS, memberKey, memberWeight, goalsFromEntries, computeAggregate } from '../../utils/aggregate.js';
 
 const SECTIONS  = ['capstone', 'milestones', 'wow', 'focus'];
@@ -1242,6 +1243,8 @@ class GoalDialog extends AppElement {
           outline-offset: 2px;
         }
 
+        ${optionRowStyles()}
+
         /* ── Footer layouts ──────────────────────────────────────────────── */
 
         .actions {
@@ -1455,6 +1458,17 @@ class GoalDialog extends AppElement {
               </label>
             `).join('')}
           </div>
+          <!-- Serves both footer CTAs, not just Copy: a goal carried into a
+               different year takes its log with it either way. Hidden for the
+               two types that record no progress of their own — see
+               hasResettableProgress. -->
+          <div id="move-reset-block" hidden>
+            <label class="option-row" id="move-reset-row">
+              <span>${t('goal-dialog.move-reset-label')}</span>
+              <input type="checkbox" id="move-reset-check">
+            </label>
+            <p class="option-hint" id="move-reset-hint" hidden></p>
+          </div>
         </div>
 
         <!-- ── View: analytics ──────────────────────────────────────────── -->
@@ -1563,6 +1577,9 @@ class GoalDialog extends AppElement {
     this._moveSectionGrp = this.shadowRoot.querySelector('#move-section-group');
     this._moveMoveBtn   = this.shadowRoot.querySelector('#move-btn');
     this._moveCopyBtn   = this.shadowRoot.querySelector('#copy-btn');
+    this._moveResetBlock = this.shadowRoot.querySelector('#move-reset-block');
+    this._moveResetCheck = this.shadowRoot.querySelector('#move-reset-check');
+    this._moveResetHint  = this.shadowRoot.querySelector('#move-reset-hint');
     this._actionSheet       = this.shadowRoot.querySelector('#action-sheet');
     this._listPickerDialog  = this.shadowRoot.querySelector('#list-picker');
 
@@ -3205,6 +3222,12 @@ class GoalDialog extends AppElement {
     const radios = this._moveSectionGrp.querySelectorAll('input[type="radio"]');
     radios.forEach(r => { r.checked = r.value === (this._fromSection ?? 'capstone'); });
 
+    // Off on every entry into the view, never remembered between visits:
+    // this is the switch that throws data away, and the one time it gets
+    // left on by accident is the time it matters.
+    this._moveResetCheck.checked  = false;
+    this._moveResetBlock.hidden   = !hasResettableProgress(this._goal);
+
     this._updateMoveCtaState();
   }
 
@@ -3215,6 +3238,7 @@ class GoalDialog extends AppElement {
     if (this._moveMoveBtn) this._moveMoveBtn.disabled = same;
     if (this._moveCopyBtn) this._moveCopyBtn.disabled = false;
     this._updateCurrentSectionTag(toYear);
+    this._updateMoveResetHint(toYear);
   }
 
   // The "Current" tag only ever makes sense on the goal's actual home
@@ -3227,6 +3251,22 @@ class GoalDialog extends AppElement {
     });
   }
 
+  // Names what the switch is about to let through, and only for a cross-year
+  // destination — within the same year the log still describes the same
+  // stretch of time, so there is nothing to warn about. Deliberately only
+  // the *hint* reacts to the year picker: flipping the switch itself would
+  // be a control changing state because a different control was touched,
+  // and it is the same switch the Move CTA reads, where a reset is the only
+  // copy of that log.
+  _updateMoveResetHint(toYear) {
+    if (!this._moveResetHint) return;
+    const crossYear = toYear !== this._fromYear;
+    this._moveResetHint.hidden = !crossYear;
+    if (crossYear) {
+      this._moveResetHint.textContent = t('goal-dialog.move-reset-hint', { year: this._fromYear });
+    }
+  }
+
   _commitMove(copy) {
     const toYear    = this._moveYearSel.value;
     const toSection = this._moveSectionGrp.querySelector('input:checked')?.value;
@@ -3237,6 +3277,9 @@ class GoalDialog extends AppElement {
         goal: this._goal,
         fromYear: this._fromYear, fromSection: this._fromSection,
         toYear, toSection, copy,
+        // Only ever true for a type that stores progress — the row is hidden
+        // for the others, so the box they carry can never be checked.
+        resetProgress: !!this._moveResetCheck?.checked,
       },
     }));
     this._modal.close();

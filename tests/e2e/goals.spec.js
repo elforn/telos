@@ -497,6 +497,162 @@ test.describe('Goal move to year', () => {
   });
 });
 
+// ── Clear progress on move/copy ───────────────────────────────────────────────
+
+test.describe('Goal move/copy — clear progress', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto(`/${currentYear}`);
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+    await waitForPage(page);
+
+    await openDialog(page, '#add-milestone');
+    await fillAndSaveDialog(page, 'Logged goal');
+    await page.waitForFunction(() => {
+      const list = document.querySelector('app-router').shadowRoot
+        .querySelector('home-page').shadowRoot.querySelector('#milestone-list');
+      return list?.querySelectorAll('goal-item').length === 1;
+    });
+  });
+
+  // Drives the goal to a non-zero percentage through the real UI event the
+  // row itself fires, so the stored shape is whatever the app actually writes.
+  async function setProgress(page, pct) {
+    await page.evaluate(p => {
+      const home = document.querySelector('app-router').shadowRoot.querySelector('home-page');
+      const item = home.shadowRoot.querySelector('#milestone-list goal-item');
+      home.shadowRoot.querySelector('#milestone-list').dispatchEvent(new CustomEvent('goal-progress', {
+        bubbles: true, composed: true, detail: { goal: { id: item._goal.id }, percentage: p },
+      }));
+    }, pct);
+    await page.waitForFunction(e => {
+      const item = document.querySelector('app-router').shadowRoot
+        .querySelector('home-page').shadowRoot.querySelector('#milestone-list goal-item');
+      return item?._goal?.tracking?.value === e;
+    }, pct);
+  }
+
+  async function openMoveView(page) {
+    await tapGoalItem(page, '#milestone-list');
+    await waitForGoalDialog(page);
+    await openActionSheetInGoalDialog(page);
+    await clickGoalDialogShadowEl(page, '#action-move-btn');
+  }
+
+  async function selectYear(page, year) {
+    await page.evaluate(y => {
+      const sr = document.querySelector('app-router').shadowRoot
+        .querySelector('home-page').shadowRoot
+        .querySelector('goal-dialog').shadowRoot;
+      sr.querySelector('#move-year-select').value = String(y);
+      sr.querySelector('#move-year-select').dispatchEvent(new Event('change'));
+    }, year);
+  }
+
+  // getComputedStyle, not the .hidden property: author CSS beats the UA
+  // [hidden] rule regardless of specificity, and the switch row inside this
+  // block declares display:flex — a happy-dom unit test checking .hidden
+  // would pass even if the block were really on screen. See CLAUDE.md.
+  function blockDisplay(page, id) {
+    return page.evaluate(sel => {
+      const sr = document.querySelector('app-router').shadowRoot
+        .querySelector('home-page').shadowRoot
+        .querySelector('goal-dialog').shadowRoot;
+      const el = sr.querySelector(sel);
+      return el ? getComputedStyle(el).display : 'missing';
+    }, id);
+  }
+
+  test('the clear-progress block really renders for a type that records progress', async ({ page }) => {
+    await openMoveView(page);
+    expect(await blockDisplay(page, '#move-reset-block')).not.toBe('none');
+    // The hint stays out of the way until the destination year differs.
+    expect(await blockDisplay(page, '#move-reset-hint')).toBe('none');
+    await selectYear(page, currentYear + 1);
+    expect(await blockDisplay(page, '#move-reset-hint')).not.toBe('none');
+  });
+
+  test('copying with the switch on lands an empty log and leaves the original intact', async ({ page }) => {
+    await setProgress(page, 60);
+    await openMoveView(page);
+    await selectYear(page, currentYear + 1);
+    await page.evaluate(() => {
+      const sr = document.querySelector('app-router').shadowRoot
+        .querySelector('home-page').shadowRoot
+        .querySelector('goal-dialog').shadowRoot;
+      sr.querySelector('#move-reset-check').click();
+    });
+    await clickGoalDialogShadowEl(page, '#copy-btn');
+
+    // Source keeps its own progress — that is the whole point of a copy.
+    await page.waitForFunction(() => {
+      const item = document.querySelector('app-router').shadowRoot
+        .querySelector('home-page').shadowRoot.querySelector('#milestone-list goal-item');
+      return item?._goal?.tracking?.value === 60;
+    });
+
+    await waitForIDBFlush(page);
+    await page.goto(`/${currentYear + 1}`);
+    await waitForPage(page);
+    await page.waitForFunction(() => {
+      const list = document.querySelector('app-router').shadowRoot
+        .querySelector('home-page').shadowRoot.querySelector('#milestone-list');
+      return list?.querySelectorAll('goal-item').length === 1;
+    });
+    const landed = await page.evaluate(() => {
+      const item = document.querySelector('app-router').shadowRoot
+        .querySelector('home-page').shadowRoot
+        .querySelector('#milestone-list goal-item');
+      return { title: item?._goal?.title, value: item?._goal?.tracking?.value, history: item?._goal?.tracking?.history };
+    });
+    expect(landed.title).toBe('Logged goal');
+    expect(landed.value).toBe(0);
+    expect(landed.history).toEqual([]);
+  });
+
+  test('copying with the switch off carries the log, as it always has', async ({ page }) => {
+    await setProgress(page, 45);
+    await openMoveView(page);
+    await selectYear(page, currentYear + 1);
+    await clickGoalDialogShadowEl(page, '#copy-btn');
+
+    await waitForIDBFlush(page);
+    await page.goto(`/${currentYear + 1}`);
+    await waitForPage(page);
+    await page.waitForFunction(() => {
+      const list = document.querySelector('app-router').shadowRoot
+        .querySelector('home-page').shadowRoot.querySelector('#milestone-list');
+      return list?.querySelectorAll('goal-item').length === 1;
+    });
+    const value = await page.evaluate(() => {
+      const item = document.querySelector('app-router').shadowRoot
+        .querySelector('home-page').shadowRoot
+        .querySelector('#milestone-list goal-item');
+      return item?._goal?.tracking?.value;
+    });
+    expect(value).toBe(45);
+  });
+
+  test('the switch is off again on a second visit to the move view', async ({ page }) => {
+    await openMoveView(page);
+    await page.evaluate(() => {
+      const sr = document.querySelector('app-router').shadowRoot
+        .querySelector('home-page').shadowRoot
+        .querySelector('goal-dialog').shadowRoot;
+      sr.querySelector('#move-reset-check').click();
+    });
+    await clickGoalDialogShadowEl(page, '#move-back');
+    await clickGoalDialogShadowEl(page, '#menu-btn');
+    await clickGoalDialogShadowEl(page, '#action-move-btn');
+    const checked = await page.evaluate(() => {
+      const sr = document.querySelector('app-router').shadowRoot
+        .querySelector('home-page').shadowRoot
+        .querySelector('goal-dialog').shadowRoot;
+      return sr.querySelector('#move-reset-check').checked;
+    });
+    expect(checked).toBe(false);
+  });
+});
+
 // ── Goal create list item ─────────────────────────────────────────────────────
 
 test.describe('Goal create list item', () => {
