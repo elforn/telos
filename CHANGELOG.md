@@ -5,6 +5,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [3.12.0] — 2026-11-11
+
+### Added
+- **You can now clear a goal's progress as you copy or move it.** Copying a goal has always brought everything with it, including the days you had logged and the percentages you had recorded — fine when shuffling a goal between sections of the same year, misleading when carrying it into a new one, where last year's log says nothing true about this year. The destination screen now has a **Clear progress** switch that lands the goal with an empty record and keeps everything that defines it: its title, note, tags, colour, deadline, type, times-per-week target and reminder days. It serves both buttons, Move and Copy alike. It starts off every time you open the screen — never remembered from last time — and once you pick a different year, a line underneath names the year whose log would otherwise come along.
+- **The same switch appears on a goal shared to you from another Telos.** A goal arriving from someone else's install carries their log, which describes their year rather than yours, so the year-and-section screen offers the same choice before anything is added.
+- **Moving or copying a goal can now be undone.** Moving it back used to be the way to reverse it; a move that also cleared the log had nothing to move back. The toast now carries an Undo, like every other action here that can lose something.
+
+### Changed
+- **Internal: Socle 1.3.1 → 1.6.0.** The library's `[hidden]` rule dropped the `!important` that had been masking a specificity question, so hiding an element now depends on how its own styles select it: a plain class rule still loses to `hidden` as intended, but an id rule setting `display` beats it. Six controls across the goal dialog, the item dialog and the list picker were styled that way and would have shown through while hidden — each now carries an explicit guard, with a new browser-level test (`tests/e2e/hidden-attribute-guards.spec.js`) asserting the rendered result rather than the guards' presence, so a future change to the mechanism fails loudly instead of leaking a stray button into the UI. No shipped release was affected. The library's gesture changes in this range touch only `Gestures.attach`, which this app does not use — the mixin every row is built on is unchanged.
+- **Internal, no visible change:** the switch-row styling used by the export sheet, the move screen and the shared-goal screen now lives in one place (`app/utils/option-row.js`) instead of three copies, and every switch in the app gained a keyboard focus ring in the process.
+
+---
+
 ## [3.11.3] — 2026-11-09
 
 ### Fixed
