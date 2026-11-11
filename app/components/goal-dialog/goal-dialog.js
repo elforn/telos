@@ -600,6 +600,11 @@ class GoalDialog extends AppElement {
           color: var(--color-text-secondary); cursor: pointer;
         }
         #fixpct-clear svg { inline-size: var(--icon-size-sm); block-size: var(--icon-size-sm); }
+        /* socle 1.6.0 dropped the !important from base.js's [hidden] rule: it now
+           ties a single-class rule and wins only on order, so an id selector
+           setting display (1,0,0) beats it and the element renders while hidden.
+           See CLAUDE.md -> hidden/display. */
+        #fixpct-clear[hidden] { display: none; }
         .fixpct-hint {
           margin-block-start: var(--space-1);
           font-size: var(--font-size-micro);
@@ -1255,6 +1260,11 @@ class GoalDialog extends AppElement {
         }
 
         #menu-btn { background: none; color: var(--color-text-secondary); padding-inline: var(--space-2); display: flex; align-items: center; }
+        /* socle 1.6.0 dropped the !important from base.js's [hidden] rule: it now
+           ties a single-class rule and wins only on order, so an id selector
+           setting display (1,0,0) beats it and the element renders while hidden.
+           See CLAUDE.md -> hidden/display. */
+        #menu-btn[hidden] { display: none; }
         #delete { background: none; color: var(--color-danger); }
         #archive { background: none; color: var(--color-text-secondary); }
         #close, #move-back, #analytics-close { background: none; color: var(--color-text-secondary); }

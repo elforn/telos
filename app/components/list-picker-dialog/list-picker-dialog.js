@@ -184,6 +184,11 @@ class ListPickerDialog extends AppElement {
           gap: var(--space-2);
           margin-block-end: var(--space-2);
         }
+        /* socle 1.6.0 dropped the !important from base.js's [hidden] rule: it now
+           ties a single-class rule and wins only on order, so an id selector
+           setting display (1,0,0) beats it and the element renders while hidden.
+           See CLAUDE.md -> hidden/display. */
+        #count-row[hidden], #new-list-form[hidden] { display: none; }
 
         #new-list-input {
           flex: 1;

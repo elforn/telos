@@ -633,6 +633,11 @@ class ItemDialog extends AppElement {
         }
 
         #menu-btn { background: none; color: var(--color-text-secondary); padding-inline: var(--space-2); display: flex; align-items: center; }
+        /* socle 1.6.0 dropped the !important from base.js's [hidden] rule: it now
+           ties a single-class rule and wins only on order, so an id selector
+           setting display (1,0,0) beats it and the element renders while hidden.
+           See CLAUDE.md -> hidden/display. */
+        #url-open[hidden], #menu-btn[hidden] { display: none; }
         #delete { background: none; color: var(--color-danger); }
         #close { background: none; color: var(--color-text-secondary); }
         #draft-toggle-btn { background: none; color: var(--color-text-secondary); }
