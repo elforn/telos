@@ -21,7 +21,16 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Pinned, not ubuntu-latest. That label migrated to Ubuntu 26.04, which the
+    # pinned Playwright (1.60.0) has no browser support for at all:
+    #   Cannot install dependencies for ubuntu26.04-x64 with Playwright 1.60.0!
+    #   ERROR: Playwright does not support chromium on ubuntu26.04-x64
+    # It fails at `playwright install`, before a single test runs, so it looks
+    # like a broken build rather than the infrastructure drift it is.
+    # Unpin once @playwright/test is upgraded to a release that supports 26.04
+    # (1.60.0 -> 1.65.1 is five minor versions across 384 e2e tests, so that is
+    # its own change, not a deploy fix).
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
