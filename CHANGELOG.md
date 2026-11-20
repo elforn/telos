@@ -5,6 +5,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [3.13.0] — 2026-11-20
+
+### Added
+- **Toasts now say which goal, item or list they are about.** A confirmation that read "Goal saved" left you to work out *which* goal — most of the time obvious, but not when you had just moved something, or had two similar goals open in the same sitting. Every toast that acts on one thing now names it: "“Read 24 books…year” goal saved", "“Tulips” moved to Wishlist", "“Gift ideas” list archived", "2026 reflection saved". Long titles are shortened from the middle, keeping the start and the end, so two goals that differ only in their last word still read as different. The Undo button stays where it was, on the right.
+- Bulk actions name a count instead, since they cannot name one item: "2 items moved to Other", rather than the misleading singular they borrowed before.
+- **Moving or copying something now offers to take you to it, and to undo it.** A move can send a goal into a different year, or an item into a list you are not looking at — the confirmation told you it had happened and left you to navigate there yourself. There is now a **Go to** button beside Undo that lands you on the destination and briefly highlights what arrived, the same way tapping a row in the Upcoming list already does. It appears when moving or copying a goal, when sending an item to a list, when promoting an item into a goal, when turning a goal into a list item, and when an item shared from another Telos lands in a list you picked. Undo stays on the right, where it has always been; Go to sits to its left. Sending something to several lists at once offers no Go to, since there is no single place to go — only the Undo. Four of those flows had no Undo at all before: moving or copying an item, promoting one into a goal, turning a goal into an item, and receiving a shared item. They all have one now, so every move and copy in the app can be reversed from its own confirmation.
+
+### Changed
+- **Internal, no visible change:** the move/copy confirmation is built in one place (`app/utils/move-toast.js`) rather than assembled at each of the five call sites, so "Undo always last" is a property of the helper instead of a convention five handlers each have to remember.
+- **Internal: Socle 1.6.0 → 1.7.1.** Toasts can now carry two actions rather than one (`actions: [...]`), which is what Go to above is built on — the window a toast stays open for widens to six seconds when it has two, since there are two decisions to read. The library also fixed the toast-width bug described below, so the app's own workaround for it is gone again. 1.7.1 on top is a library-side test-coverage release with no app-facing change — the built bundle is byte-identical.
+
+### Fixed
+- **Both buttons on a toast now meet the minimum touch size.** They measured 24px tall against the app's own 40px minimum — tolerable for a lone Undo, less so with two targets side by side where one of them reverses what just happened. The tappable area is now 40px without the toast itself growing or the gap between the two shrinking.
+- **The confirmation after moving an item or a goal was never actually visible.** Both dialogs close themselves the moment you confirm a move, and closing raised a second toast — "Item saved", "Goal saved" — that replaced the move confirmation immediately. Only one toast shows at a time, so what you saw was the generic save message, not where the thing went. The move confirmation now survives the close, which is what makes its Go to and Undo reachable at all. This was pre-existing and easy to miss: both messages look similar enough in passing that the substitution read as normal.
+- **A toast can now use the width of the screen it is on.** Toasts were being centred in a way that quietly limited them to half the viewport, whatever width the app asked for: on a 375px phone that left about 103px for the message — roughly twelve characters — so a longer one was clipped mid-sentence, taking the part that said what had happened. They now span up to 90% of the screen and wrap to a second line if needed, which is what makes naming the thing acted on readable at all.
+
+---
+
 ## [3.12.0] — 2026-11-11
 
 ### Added
