@@ -1185,7 +1185,7 @@ class YearHeader extends Gestures(AppElement) {
       const before = this._reflectionSnapshot;
       const after  = Store.getState().reflections?.[year] ?? null;
       if (JSON.stringify(before) === JSON.stringify(after)) return;
-      toast(t('year-header.reflection-saved'), 'success', {
+      toast(t('year-header.reflection-saved', { year }), 'success', {
         action: {
           label: t('undo.button'),
           onClick: () => {

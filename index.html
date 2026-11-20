@@ -155,18 +155,53 @@
         line-height: var(--line-height-normal);
         min-block-size: 100dvh;
       }
+      /* Lift the container clear of the bottom nav. The half-viewport width
+         cap this used to also work around is fixed in the module itself as of
+         Socle 1.7.0, so only the lift is left here. */
       #toast-container {
         inset-block-end: calc(var(--bottom-nav-height, 80px) + var(--space-2, 8px)) !important;
       }
-      /* Cap toast width and ellipsis the message so a long user-entered name
-         (e.g. a deleted list's title) can't push the toast off-screen and
-         hide the Undo action — the toast module has no max-width of its own. */
+      /* Cap toast width and clamp the message to two lines, so a long
+         user-entered name can't push the toast off-screen and hide the Undo
+         action — the toast module has no max-width of its own. Two lines
+         rather than one since toasts now name the goal/item/list they acted
+         on (app/utils/short-title.js bounds the title itself; this bounds the
+         whole message).
+
+         Three details that are each load-bearing:
+         - white-space has to be reset *here*, on the message: the module
+           declares nowrap on .socle-toast, which the action button also
+           inherits and must keep — a wrapped "Undo" is worse than a clipped
+           message.
+         - -webkit-line-clamp (plus the -webkit-box display/orient it
+           requires) is the only way to get an ellipsis on a multi-line box.
+           text-overflow applies to single-line overflow only, so it is kept
+           below purely for the single-line case.
+         - min-inline-size: 0 keeps the flex item shrinkable; without it the
+           message's own min-content width wins and the toast overflows
+           anyway. */
       .socle-toast {
         max-inline-size: var(--toast-max-width) !important;
       }
+      /* The module's action buttons are bare text at line-height height — 24px
+         measured, against the 40px --touch-target minimum. Padding expands the
+         hit area to the 40px minimum (24 + 2 x --space-2) and a matching
+         negative margin cancels its effect on
+         layout, so the pill keeps the height it had. Deliberately block-axis
+         only: padding-inline here would eat into the 12px gap between Go to
+         and Undo, and two adjacent targets with a destructive one (Undo
+         reverses the move) need their separation more than they need the extra
+         few pixels of width — they already measure 41-42px wide. */
+      .socle-toast-btn {
+        padding-block: var(--space-2) !important;
+        margin-block: calc(-1 * var(--space-2)) !important;
+      }
       .socle-toast-msg {
-        display: block !important;
+        display: -webkit-box !important;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
         min-inline-size: 0 !important;
+        white-space: normal !important;
         overflow: hidden !important;
         text-overflow: ellipsis !important;
       }

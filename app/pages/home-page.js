@@ -25,6 +25,8 @@ import { filterBarStyles, filterBarMarkup } from '../utils/filter-bar.js';
 import { buildGoalHandoff, buildYearHandoff, shareHandoff } from '../utils/handoff.js';
 import { shareMarkdown } from '../utils/share-markdown.js';
 import { nextColor } from '../utils/color-palette.js';
+import { shortTitle } from '../utils/short-title.js';
+import { moveToast } from '../utils/move-toast.js';
 import { aggregateScore, aspectAverages, REFLECTION_ASPECTS } from '../utils/reflection.js';
 
 const FILTER_SHAPE = {
@@ -920,7 +922,8 @@ class HomePage extends AppElement {
         clearTimeout(this._filterSuppressTimer);
       }
       this._setArchived(this._editingSection, this._editingGoal.id, archived);
-      toast(t(archived ? 'home.toast-goal-archived' : 'home.toast-goal-unarchived'), 'success');
+      toast(t(archived ? 'home.toast-goal-archived' : 'home.toast-goal-unarchived',
+        { title: this._goalTitleRef(this._editingSection, this._editingGoal.id) }), 'success');
     };
     this.listen(this.shadowRoot, 'goal-archived-changed', this._onGoalArchivedChanged);
 
@@ -928,7 +931,8 @@ class HomePage extends AppElement {
       const snap = this._editSnapshot;
       this._editSnapshot = null;
       if (snap && JSON.stringify(getState().goals) !== JSON.stringify(snap)) {
-        toast(t('home.toast-goal-saved'), 'success',
+        toast(t('home.toast-goal-saved',
+          { title: this._goalTitleRef(this._editingSection, this._editingGoal?.id) }), 'success',
           { action: { label: t('undo.button'), onClick: () => setState('goals', snap) } });
       }
       if (this._filterSuppressed) {
@@ -950,10 +954,10 @@ class HomePage extends AppElement {
       // notes/tag/due-date changes in the same session update it in place.
       this._editingGoal = goal;
       if (this._goalFilterActive() && !this._goalMatchesFilter(goal)) {
-        toast(t('home.toast-goal-hidden'), 'info',
+        toast(t('home.toast-goal-hidden', { title: shortTitle(goal.title) }), 'info',
           { action: { label: t('filter.toast-show'), onClick: () => this._revealCreatedGoal(goal.id) } });
       } else {
-        toast(t('home.toast-goal-saved'), 'success',
+        toast(t('home.toast-goal-saved', { title: shortTitle(goal.title) }), 'success',
           { action: { label: t('undo.button'), onClick: () => setState('goals', snapshot) } });
       }
     };
@@ -965,7 +969,8 @@ class HomePage extends AppElement {
           getSnapshot: () => getState().goals,
           apply:       () => this._deleteGoal(this._editingSection, this._editingGoal.id),
           restore:     snapshot => setState('goals', snapshot),
-          message:     t('home.toast-goal-deleted'),
+          message:     t('home.toast-goal-deleted',
+            { title: this._goalTitleRef(this._editingSection, this._editingGoal.id) }),
           undoLabel:   t('undo.button'),
         });
       }
@@ -994,13 +999,24 @@ class HomePage extends AppElement {
         updated[toYear]   = { ...toYg,   [toSection]:  newTo  };
       }
       setState('goals', updated);
+      // goal-dialog closes the modal immediately after dispatching goal-move,
+      // so goal-closed fires next and would see `goals` changed and raise its
+      // own "goal saved" toast — which replaces this one (the module keeps a
+      // single active toast), taking the Go to with it.
+      this._editSnapshot = null;
       // Undoable since the reset switch landed: moving a goal back used to be
       // the undo, but a move that also cleared the log has nothing to move
       // back. Hand-rolled rather than withUndo (which hardcodes 'info') so
       // this keeps the 'success' styling it has always had — the same
       // snapshot-then-toast shape _onGoalCreated above uses.
-      toast(t(copy ? 'home.toast-goal-copied' : 'home.toast-goal-moved', { section: label }), 'success',
-        { action: { label: t('undo.button'), onClick: () => setState('goals', goals) } });
+      // Go to, then Undo: Undo stays last so it keeps the end-edge position it
+      // has always had, and the toast's own window widens to 6s for two
+      // decisions (Socle 1.7.0's `actions`).
+      moveToast(t(copy ? 'home.toast-goal-copied' : 'home.toast-goal-moved',
+        { section: label, title: shortTitle(goal.title) }), {
+        goTo: () => this._focusGoal(toYear, newGoal.id),
+        undo: () => setState('goals', goals),
+      });
     };
     this.listen(this._dialog, 'goal-move', this._onGoalMove);
 
@@ -1018,6 +1034,10 @@ class HomePage extends AppElement {
         inGoals: [],
       };
 
+      // Both slices are snapshotted: a non-copy also removes the goal.
+      const snapLists = getState().lists;
+      const snapGoals = getState().goals;
+
       let lists = getState().lists ?? [];
       let extraId = null;
       if (newListName) {
@@ -1028,9 +1048,12 @@ class HomePage extends AppElement {
 
       const targetNames = allTargetIds.map(id => lists.find(l => l.id === id)?.name ?? '').filter(Boolean);
 
+      // Landed ids are captured rather than generated inline, so a single
+      // destination can be offered a Go to pointing at the actual new item.
+      const landedIds = new Map(allTargetIds.map(id => [id, crypto.randomUUID()]));
       lists = lists.map(l =>
         allTargetIds.includes(l.id)
-          ? { ...l, items: [...l.items, { ...baseItem, id: crypto.randomUUID() }] }
+          ? { ...l, items: [...l.items, { ...baseItem, id: landedIds.get(l.id) }] }
           : l
       );
       setState('lists', lists);
@@ -1044,12 +1067,23 @@ class HomePage extends AppElement {
         });
       }
 
+      this._editSnapshot = null; // see _onGoalMove — this closes the dialog too
+
       const n = targetNames.length;
-      toast(
+      // Go to only for a single destination — with several, there is no one
+      // place to go, and picking the first would be arbitrary.
+      const only = allTargetIds.length === 1 ? allTargetIds[0] : null;
+      moveToast(
         n === 1
-          ? t('home.toast-item-created', { name: targetNames[0] })
-          : t('home.toast-item-created-many', { n }),
-        'success'
+          ? t('home.toast-item-created', { name: targetNames[0], title: shortTitle(goal.title) })
+          : t('home.toast-item-created-many', { n, title: shortTitle(goal.title) }),
+        {
+          goTo: only ? () => this._focusItem(only, landedIds.get(only)) : undefined,
+          undo: () => {
+            setState('lists', snapLists);
+            if (!copy) setState('goals', snapGoals);
+          },
+        }
       );
     };
     this.listen(this._dialog, 'goal-create-item', this._onGoalCreateItem);
@@ -1181,12 +1215,40 @@ class HomePage extends AppElement {
     this._mutateSection(section, list => list.filter(g => g.id !== id));
   }
 
+  // Short, quotable title for a toast message. Reads the live store rather
+  // than _editingGoal.title, which is captured when the dialog opens and so
+  // is stale the moment the user renames the goal in the same session — the
+  // "goal saved" toast fires on close, after exactly that rename.
+  _goalTitleRef(section, id) {
+    const goal = (getState().goals?.[String(this._year)]?.[section] ?? []).find(g => g.id === id);
+    return shortTitle(goal?.title ?? this._editingGoal?.title);
+  }
+
+  // Jump to where a goal landed and flash it, reusing the same pendingFocus
+  // handoff the Upcoming dialog's row taps use (bottom-nav.js's
+  // _onUpcomingRowTap) — so a goal moved into another year is reachable from
+  // the confirmation rather than by navigating back to it by hand. Setting the
+  // signal before navigate() is the required order: see
+  // _applyPendingGoalFocus on why it is only cleared by a page that matches.
+  _focusGoal(year, id) {
+    setRuntimeState('pendingFocus', { kind: 'goal', id });
+    navigate(`${BASE_PATH}${year}`);
+  }
+
+  // The list-side counterpart of _focusGoal — a goal turned into a list item
+  // lands in lists-land, so the jump leaves this page entirely.
+  _focusItem(listId, id) {
+    setRuntimeState('pendingFocus', { kind: 'item', id });
+    navigate(`${BASE_PATH}lists/${listId}`);
+  }
+
   _deleteGoalWithUndo(section, id) {
+    const title = this._goalTitleRef(section, id);
     withUndo({
       getSnapshot: () => getState().goals,
       apply:       () => this._deleteGoal(section, id),
       restore:     snapshot => setState('goals', snapshot),
-      message:     t('home.toast-goal-deleted'),
+      message:     t('home.toast-goal-deleted', { title }),
       undoLabel:   t('undo.button'),
     });
   }

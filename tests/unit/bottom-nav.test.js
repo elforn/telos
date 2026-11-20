@@ -1186,6 +1186,59 @@ describe('bottom-nav — slice-handoff import routing', () => {
     });
   });
 
+  it('an inbound item lands with Go to and Undo, pointing at the row that arrived', async () => {
+    _resetToast();
+    setState('lists', [{ id: 'L1', name: 'Existing', items: [] }]);
+    vi.spyOn(syncModule, 'previewImport').mockResolvedValue({
+      type: 'simple',
+      payload: { __telosHandoff: true, kind: 'item', item: { id: 'i1', title: 'Milk', status: 'open', tags: [], inGoals: [] } },
+      blobs: [],
+    });
+    const el = mount();
+    await el._openImportFile(fakeFile());
+    el.shadowRoot.querySelector('#handoff-list-picker').dispatchEvent(new CustomEvent('list-pick', {
+      detail: { targetListIds: ['L1'], newListName: null, copy: true },
+    }));
+    await vi.waitFor(() =>
+      expect(getState().lists.find(l => l.id === 'L1').items).toHaveLength(1));
+
+    const btns = await vi.waitFor(() => {
+      const b = [...document.querySelectorAll('#toast-container .socle-toast-btn')];
+      expect(b.map(x => x.textContent)).toEqual(['Go to', 'Undo']);
+      return b;
+    });
+
+    btns[0].click(); // Go to — hands over the id actually assigned on receipt
+    const landedId = getState().lists.find(l => l.id === 'L1').items[0].id;
+    expect(getState().pendingFocus).toEqual({ kind: 'item', id: landedId });
+  });
+
+  it('Undo on an inbound item landing takes it back out of the list', async () => {
+    _resetToast();
+    setState('lists', [{ id: 'L1', name: 'Existing', items: [] }]);
+    vi.spyOn(syncModule, 'previewImport').mockResolvedValue({
+      type: 'simple',
+      payload: { __telosHandoff: true, kind: 'item', item: { id: 'i1', title: 'Milk', status: 'open', tags: [], inGoals: [] } },
+      blobs: [],
+    });
+    const el = mount();
+    await el._openImportFile(fakeFile());
+    el.shadowRoot.querySelector('#handoff-list-picker').dispatchEvent(new CustomEvent('list-pick', {
+      detail: { targetListIds: ['L1'], newListName: null, copy: true },
+    }));
+    await vi.waitFor(() =>
+      expect(getState().lists.find(l => l.id === 'L1').items).toHaveLength(1));
+
+    const undo = await vi.waitFor(() => {
+      const b = document.querySelector('#toast-container .socle-toast-btn:not(.socle-toast-btn-secondary)');
+      expect(b?.textContent).toBe('Undo');
+      return b;
+    });
+    undo.click();
+    await vi.waitFor(() =>
+      expect(getState().lists.find(l => l.id === 'L1').items).toHaveLength(0));
+  });
+
   it('typing a new list name for an item-kind handoff creates the list', async () => {
     vi.spyOn(syncModule, 'previewImport').mockResolvedValue({
       type: 'simple',
@@ -1258,9 +1311,13 @@ describe('bottom-nav — slice-handoff import routing', () => {
     const picker = el.shadowRoot.querySelector('#handoff-list-picker');
     picker.dispatchEvent(new CustomEvent('list-pick', { detail: { targetListIds: ['L1'], newListName: null, copy: true } }));
     await vi.waitFor(() => {
-      const toastEl = document.querySelector('#toast-container .socle-toast-success');
-      expect(toastEl?.textContent).toBe('Added 2 items.');
+      const msgEl = document.querySelector('#toast-container .socle-toast-msg');
+      expect(msgEl?.textContent).toBe('Added 2 items.');
     });
+    // Several items into one list still gets a Go to — the list is a single
+    // place to go, there is just no one row to single out on arrival.
+    expect([...document.querySelectorAll('#toast-container .socle-toast-btn')]
+      .map(b => b.textContent)).toEqual(['Go to', 'Undo']);
   });
 
   it('a goal-kind handoff shows the year/section landing view, hiding Merge/Replace', async () => {

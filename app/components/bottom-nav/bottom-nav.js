@@ -5,7 +5,7 @@ import { t, setLocale, getLocale } from '../../../_lib/core/strings.js';
 import { getTheme, setTheme, onThemeChange } from '../../../_lib/core/theme/theme.js';
 import { exportData, downloadExport, readImportFile, previewImport, applyMerge, applyReplace } from '../../../_lib/modules/sync/sync.js';
 import { toast } from '../../../_lib/modules/toast/toast.js';
-import { getState, setRuntimeState } from '../../../_lib/core/store/store.js';
+import { getState, setState, setRuntimeState } from '../../../_lib/core/store/store.js';
 import { onDayChange } from '../../utils/day-change-watcher.js';
 import { scheduleAggregateReconcile } from '../../store/aggregate-reconciler.js';
 import { urgencyOf, mostUrgent, urgentCount, formatCount } from '../../utils/urgency.js';
@@ -16,6 +16,8 @@ import { isActiveForUrgency, resetProgress, hasResettableProgress } from '../../
 import { repairInstallation } from '../../../_lib/core/sw-manager/sw-repair.js';
 import { mergeStrategy } from '../../utils/merge-strategy.js';
 import { optionRowStyles } from '../../utils/option-row.js';
+import { shortTitle } from '../../utils/short-title.js';
+import { moveToast } from '../../utils/move-toast.js';
 import { backupBeforeRepair, LAST_EXPORT_KEY } from '../../utils/backup-before-repair.js';
 import { notifyAfterHour, setNotifyAfterHour } from '../../utils/notification-prefs.js';
 import { NotificationPrefs } from '../../../_lib/modules/notifications/notification-prefs.js';
@@ -1087,7 +1089,7 @@ class BottomNav extends AppElement {
       try {
         const imported = { goals: { [year]: { [section]: [goal] } } };
         await applyMerge({ type: 'simple', payload: imported, blobs: [] }, mergeStrategy);
-        this._showDone(t('sync.handoff-goal-confirm', { title: goal.title }));
+        this._showDone(t('sync.handoff-goal-confirm', { title: shortTitle(goal.title) }));
       } catch (err) {
         console.error('Import failed:', err);
         this._showDone(t('sync.import-error'));
@@ -1116,15 +1118,35 @@ class BottomNav extends AppElement {
 
       const { targetListIds, newListName } = e.detail;
       const freshItems = () => items.map(buildItem);
-      const lists = targetListIds.map(id => ({ id, items: freshItems() }));
-      if (newListName) lists.push({ id: crypto.randomUUID(), name: newListName, items: freshItems() });
+      // Ids are kept per destination so a single-list landing can offer a Go to
+      // pointing at the row that actually arrived — an item shared in from
+      // another install lands while you are nowhere near the list it went to,
+      // which is exactly when "take me there" is worth having.
+      const landed = new Map();
+      const itemsFor = id => {
+        const built = freshItems();
+        landed.set(id, built.length === 1 ? built[0].id : null);
+        return built;
+      };
+      const newListId = newListName ? crypto.randomUUID() : null;
+      const lists = targetListIds.map(id => ({ id, items: itemsFor(id) }));
+      if (newListId) lists.push({ id: newListId, name: newListName, items: itemsFor(newListId) });
       if (!lists.length) return;
+      const snapshot = getState().lists;
       try {
         await applyMerge({ type: 'simple', payload: { lists }, blobs: [] }, mergeStrategy);
         const msg = items.length === 1
-          ? t('sync.handoff-item-confirm', { title: items[0].title })
+          ? t('sync.handoff-item-confirm', { title: shortTitle(items[0].title) })
           : t('sync.handoff-items-confirm', { count: items.length });
-        toast(msg, 'success');
+        const dests = newListId ? [...targetListIds, newListId] : targetListIds;
+        moveToast(msg, {
+          goTo: dests.length === 1 ? () => {
+            const id = landed.get(dests[0]);
+            if (id) setRuntimeState('pendingFocus', { kind: 'item', id });
+            navigate(`${BASE_PATH}lists/${dests[0]}`);
+          } : undefined,
+          undo: () => setState('lists', snapshot),
+        });
       } catch (err) {
         console.error('Import failed:', err);
         toast(t('sync.import-error'), 'error');

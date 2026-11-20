@@ -602,6 +602,104 @@ describe('list-detail-page — item-reorder-key', () => {
 const LIST2 = { id: 'l2', name: 'Wishlist', items: [] };
 
 describe('list-detail-page — item-move (move)', () => {
+  it('offers a Go to that hands the landed clone to the destination list', async () => {
+    _resetToast();
+    await boot({ dbName: freshName(), initialState: { lists: [{ ...LIST, items: [ITEM] }, LIST2] } });
+    const el = mount();
+    await vi.waitFor(() => expect(el.shadowRoot.querySelector('list-item')).not.toBeNull());
+
+    el.shadowRoot.querySelector('#item-list').dispatchEvent(new CustomEvent('item-tap', {
+      bubbles: true, composed: true, detail: { item: ITEM },
+    }));
+    el.shadowRoot.querySelector('#dialog').dispatchEvent(new CustomEvent('item-move', {
+      bubbles: true, composed: true,
+      detail: { title: ITEM.title, status: ITEM.status, targetListIds: ['l2'], copy: false },
+    }));
+
+    const btn = await vi.waitFor(() => {
+      const b = document.querySelector('#toast-container .socle-toast-btn');
+      expect(b?.textContent).toBe('Go to');
+      return b;
+    });
+    btn.click();
+    // The id handed over is the row that actually landed in l2, not the
+    // source item's own id.
+    const landedId = getState().lists.find(l => l.id === 'l2').items[0].id;
+    expect(getState().pendingFocus).toEqual({ kind: 'item', id: landedId });
+  });
+
+  it('pairs Go to with an Undo that puts a moved item back', async () => {
+    _resetToast();
+    await boot({ dbName: freshName(), initialState: { lists: [{ ...LIST, items: [ITEM] }, LIST2] } });
+    const el = mount();
+    await vi.waitFor(() => expect(el.shadowRoot.querySelector('list-item')).not.toBeNull());
+
+    el.shadowRoot.querySelector('#item-list').dispatchEvent(new CustomEvent('item-tap', {
+      bubbles: true, composed: true, detail: { item: ITEM },
+    }));
+    el.shadowRoot.querySelector('#dialog').dispatchEvent(new CustomEvent('item-move', {
+      bubbles: true, composed: true,
+      detail: { title: ITEM.title, status: ITEM.status, targetListIds: ['l2'], copy: false },
+    }));
+
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll('#toast-container .socle-toast-btn').length).toBe(2));
+    const btns = [...document.querySelectorAll('#toast-container .socle-toast-btn')];
+    expect(btns.map(b => b.textContent)).toEqual(['Go to', 'Undo']);
+
+    // The move emptied the source list; Undo restores it and clears l2.
+    await vi.waitFor(() => expect(getState().lists.find(l => l.id === 'l1').items).toHaveLength(0));
+    btns[1].click();
+    await vi.waitFor(() => {
+      expect(getState().lists.find(l => l.id === 'l1').items).toHaveLength(1);
+      expect(getState().lists.find(l => l.id === 'l2').items).toHaveLength(0);
+    });
+  });
+
+  it('offers Undo but no Go to when an item goes to several lists at once', async () => {
+    _resetToast();
+    const THIRD = { id: 'l3', name: 'Third', items: [] };
+    await boot({ dbName: freshName(), initialState: { lists: [{ ...LIST, items: [ITEM] }, LIST2, THIRD] } });
+    const el = mount();
+    await vi.waitFor(() => expect(el.shadowRoot.querySelector('list-item')).not.toBeNull());
+
+    el.shadowRoot.querySelector('#item-list').dispatchEvent(new CustomEvent('item-tap', {
+      bubbles: true, composed: true, detail: { item: ITEM },
+    }));
+    el.shadowRoot.querySelector('#dialog').dispatchEvent(new CustomEvent('item-move', {
+      bubbles: true, composed: true,
+      detail: { title: ITEM.title, status: ITEM.status, targetListIds: ['l2', 'l3'], copy: true },
+    }));
+
+    await vi.waitFor(() =>
+      expect(document.querySelector('#toast-container .socle-toast')).toBeTruthy());
+    // Undo still applies — several destinations only means there is no single
+    // place for a Go to to point at.
+    const btns = [...document.querySelectorAll('#toast-container .socle-toast-btn')];
+    expect(btns.map(b => b.textContent)).toEqual(['Undo']);
+  });
+
+  it('names the moved item and its destination list in the toast', async () => {
+    _resetToast();
+    await boot({ dbName: freshName(), initialState: { lists: [{ ...LIST, items: [ITEM] }, LIST2] } });
+    const el = mount();
+    await vi.waitFor(() => expect(el.shadowRoot.querySelector('list-item')).not.toBeNull());
+
+    el.shadowRoot.querySelector('#item-list').dispatchEvent(new CustomEvent('item-tap', {
+      bubbles: true, composed: true, detail: { item: ITEM },
+    }));
+    el.shadowRoot.querySelector('#dialog').dispatchEvent(new CustomEvent('item-move', {
+      bubbles: true, composed: true,
+      // A rename in the same dialog session: the toast names what landed,
+      // not what the item was called when the dialog opened.
+      detail: { title: 'Tulips', status: ITEM.status, targetListIds: ['l2'], copy: false },
+    }));
+
+    await vi.waitFor(() =>
+      expect(document.querySelector('#toast-container .socle-toast-success')?.textContent)
+        .toContain('“Tulips” moved to Wishlist'));
+  });
+
   it('removes item from current list on move', async () => {
     await boot({ dbName: freshName(), initialState: { lists: [{ ...LIST, items: [ITEM] }, LIST2] } });
     const el = mount();
@@ -737,6 +835,39 @@ describe('list-detail-page — item-promote', () => {
       expect(goals).toHaveLength(1);
       expect(goals[0].title).toBe('Flowers');
     });
+  });
+
+  it('offers Go to and Undo, and Undo rolls back both the goal and the item link', async () => {
+    _resetToast();
+    await boot({ dbName: freshName(), initialState: { lists: [{ ...LIST, items: [ITEM] }], goals: {} } });
+    const el = mount();
+    await vi.waitFor(() => expect(el.shadowRoot.querySelector('list-item')).not.toBeNull());
+
+    el.shadowRoot.querySelector('#item-list').dispatchEvent(new CustomEvent('item-tap', {
+      bubbles: true, composed: true, detail: { item: ITEM },
+    }));
+    el.shadowRoot.querySelector('#dialog').dispatchEvent(new CustomEvent('item-promote', {
+      bubbles: true, composed: true,
+      detail: { title: 'Flowers', status: 'open', tags: [], year: '2026', section: 'milestones' },
+    }));
+
+    const btns = await vi.waitFor(() => {
+      const b = [...document.querySelectorAll('#toast-container .socle-toast-btn')];
+      expect(b.map(x => x.textContent)).toEqual(['Go to', 'Undo']);
+      return b;
+    });
+
+    // Go to points at the created goal, in the year it was created in.
+    const goalId = getState().goals['2026'].milestones[0].id;
+    await vi.waitFor(() =>
+      expect(getState().lists[0].items[0].inGoals).toHaveLength(1));
+
+    btns[1].click(); // Undo — promote writes two slices, both must roll back
+    await vi.waitFor(() => {
+      expect(getState().goals['2026']?.milestones ?? []).toEqual([]);
+      expect(getState().lists[0].items[0].inGoals).toEqual([]);
+    });
+    expect(goalId).toBeTruthy();
   });
 
   it('new goal has the canonical percentage-tracking shape', async () => {
@@ -1120,6 +1251,60 @@ describe('list-detail-page — bulk action bar', () => {
 
     expect(pickerModal.show).toHaveBeenCalledOnce();
     expect(picker.mode).toBeNull();
+  });
+
+  it('offers Go to and Undo on a bulk move to a single list', async () => {
+    _resetToast();
+    const OTHER_LIST = { id: 'l2', name: 'Other', items: [] };
+    await boot({ dbName: freshName(), initialState: {
+      lists: [{ ...LIST, items: [ITEM_A, ITEM_B] }, OTHER_LIST],
+    } });
+    const el = mount();
+    await vi.waitFor(() => expect(el.shadowRoot.querySelectorAll('list-item').length).toBe(2));
+    enterSelectionMode(el, ITEM_A);
+    el.shadowRoot.querySelector('#item-list').dispatchEvent(new CustomEvent('item-select-toggle', {
+      bubbles: true, composed: true, detail: { item: ITEM_B },
+    }));
+    el.shadowRoot.querySelector('#bulk-picker').dispatchEvent(new CustomEvent('list-pick', {
+      bubbles: true, composed: true, detail: { targetListIds: ['l2'], copy: false },
+    }));
+
+    const btns = await vi.waitFor(() => {
+      const b = [...document.querySelectorAll('#toast-container .socle-toast-btn')];
+      expect(b.map(x => x.textContent)).toEqual(['Go to', 'Undo']);
+      return b;
+    });
+    await vi.waitFor(() =>
+      expect(getState().lists.find(l => l.id === 'l2').items).toHaveLength(2));
+
+    btns[1].click();
+    await vi.waitFor(() => {
+      expect(getState().lists.find(l => l.id === 'l1').items).toHaveLength(2);
+      expect(getState().lists.find(l => l.id === 'l2').items).toHaveLength(0);
+    });
+  });
+
+  it('names the selected-item count, not one item, in the bulk move toast', async () => {
+    _resetToast();
+    const OTHER_LIST = { id: 'l2', name: 'Other', items: [] };
+    await boot({ dbName: freshName(), initialState: {
+      lists: [{ ...LIST, items: [ITEM_A, ITEM_B] }, OTHER_LIST],
+    } });
+    const el = mount();
+    await vi.waitFor(() => expect(el.shadowRoot.querySelectorAll('list-item').length).toBe(2));
+    enterSelectionMode(el, ITEM_A);
+    el.shadowRoot.querySelector('#item-list').dispatchEvent(new CustomEvent('item-select-toggle', {
+      bubbles: true, composed: true, detail: { item: ITEM_B },
+    }));
+
+    el.shadowRoot.querySelector('#bulk-picker').dispatchEvent(new CustomEvent('list-pick', {
+      bubbles: true, composed: true,
+      detail: { targetListIds: ['l2'], copy: false },
+    }));
+
+    await vi.waitFor(() =>
+      expect(document.querySelector('#toast-container .socle-toast-success')?.textContent)
+        .toContain('2 items moved to Other'));
   });
 
   it('list-pick(copy=false) moves selected items to target lists', async () => {
@@ -1560,7 +1745,7 @@ describe('list-detail-page — archive list (menu)', () => {
     el.shadowRoot.querySelector('#archive-toggle-btn').click();
     await vi.waitFor(() => {
       const toastEl = document.querySelector('#toast-container .socle-toast-success');
-      expect(toastEl?.textContent).toContain('List archived');
+      expect(toastEl?.textContent).toContain('“Gift ideas” list archived');
     });
   });
 
@@ -1573,7 +1758,7 @@ describe('list-detail-page — archive list (menu)', () => {
     el.shadowRoot.querySelector('#archive-toggle-btn').click();
     await vi.waitFor(() => {
       const toastEl = document.querySelector('#toast-container .socle-toast-success');
-      expect(toastEl?.textContent).toContain('List unarchived');
+      expect(toastEl?.textContent).toContain('“Gift ideas” list unarchived');
     });
   });
 
@@ -2004,7 +2189,7 @@ describe('list-detail-page — create with active filter', () => {
 
     await vi.waitFor(() => {
       const toastEl = document.querySelector('#toast-container .socle-toast-success');
-      expect(toastEl?.textContent).toContain('Item saved');
+      expect(toastEl?.textContent).toContain('item saved');
     });
   });
 });

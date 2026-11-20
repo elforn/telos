@@ -839,13 +839,22 @@ test.describe('Lists — undo', () => {
       const undoR = undoBtn.getBoundingClientRect();
       return {
         fullyOnScreen: r.left >= 0 && r.right <= window.innerWidth,
-        isTruncated: msg.scrollWidth > msg.clientWidth,
         undoVisible: undoR.left >= 0 && undoR.right <= window.innerWidth,
+        text: msg.textContent,
+        clippedH: msg.scrollWidth > msg.clientWidth,
+        clippedV: msg.scrollHeight > msg.clientHeight,
       };
     });
     expect(info.fullyOnScreen).toBe(true);
-    expect(info.isTruncated).toBe(true);
     expect(info.undoVisible).toBe(true);
+    // The name is bounded by app/utils/short-title.js before it ever reaches
+    // the message, so the message is short enough to render in full — which
+    // is the point: CSS clipping would eat the trailing verb instead, leaving
+    // a toast that names a list but never says what happened to it.
+    expect(info.text).toContain('…');
+    expect(info.text).toContain('” deleted');
+    expect(info.clippedH).toBe(false);
+    expect(info.clippedV).toBe(false);
   });
 
   test('undo after item deletion via dialog restores the item', async ({ page }) => {
@@ -880,7 +889,7 @@ test.describe('Lists — undo', () => {
         ?.querySelector('#item-list')?.querySelectorAll('list-item').length ?? 0) === 0
     );
     // Undo
-    await expect(page.locator('.socle-toast-info')).toContainText('Item deleted');
+    await expect(page.locator('.socle-toast-info')).toContainText('item deleted');
     await page.locator('.socle-toast-btn').click();
     // Item is restored
     await page.waitForFunction(() =>
@@ -915,7 +924,7 @@ test.describe('Lists — undo', () => {
         ?.querySelector('#item-list')?.querySelectorAll('list-item').length ?? 0) === 0
     );
     // Undo
-    await expect(page.locator('.socle-toast-info')).toContainText('Item deleted');
+    await expect(page.locator('.socle-toast-info')).toContainText('item deleted');
     await page.locator('.socle-toast-btn').click();
     // Item is restored
     await page.waitForFunction(() =>

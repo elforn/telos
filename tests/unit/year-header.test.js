@@ -619,7 +619,7 @@ describe('year-header — reflection session-undo toast', () => {
 
     await vi.waitFor(() => {
       const toastEl = document.querySelector('#toast-container .socle-toast-success');
-      expect(toastEl?.textContent).toContain('Reflection saved');
+      expect(toastEl?.textContent).toContain('2026 reflection saved');
     });
     document.querySelector('#toast-container .socle-toast-btn').click();
     expect(Store.getState().reflections?.['2026']).toEqual({ scores: { people: 5 } });

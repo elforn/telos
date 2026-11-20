@@ -510,6 +510,44 @@ describe('home-page — goal mutations', () => {
     });
   });
 
+  it('offers Go to and Undo on a goal turned into a list item, and Undo restores the goal', async () => {
+    _resetToast();
+    await boot({ dbName: freshName(), initialState: {
+      goals: { '2026': { capstone: [{ id: 'g1', title: 'Becomes an item', tracking: { type: 'percentage', value: 0 } }], milestones: [], wow: [], focus: [] } },
+      images: {},
+      lists: [{ id: 'l1', name: 'Groceries', items: [] }],
+    } });
+    const el = mount(2026);
+    await vi.waitFor(() =>
+      expect(el.shadowRoot.querySelector('#capstone-list goal-item')).not.toBeNull());
+
+    el.shadowRoot.querySelector('#dialog').dispatchEvent(new CustomEvent('goal-create-item', {
+      bubbles: true, composed: true,
+      detail: {
+        goal: { id: 'g1', title: 'Becomes an item', tags: [] },
+        targetListIds: ['l1'], newListName: null, copy: false,
+        fromYear: '2026', fromSection: 'capstone',
+      },
+    }));
+
+    const btns = await vi.waitFor(() => {
+      const b = [...document.querySelectorAll('#toast-container .socle-toast-btn')];
+      expect(b.map(x => x.textContent)).toEqual(['Go to', 'Undo']);
+      return b;
+    });
+    // A non-copy removed the goal as well as adding the item.
+    await vi.waitFor(() => {
+      expect(getState().lists[0].items).toHaveLength(1);
+      expect(getState().goals['2026'].capstone).toEqual([]);
+    });
+
+    btns[1].click(); // Undo must put both slices back
+    await vi.waitFor(() => {
+      expect(getState().lists[0].items).toHaveLength(0);
+      expect(getState().goals['2026'].capstone).toHaveLength(1);
+    });
+  });
+
   it('removes goal when goal-delete fires from dialog', async () => {
     await boot({ dbName: freshName(), initialState: { goals: {
       '2026': { capstone: [{ id: 'c1', title: 'Goal', tracking: { type: 'percentage', value: 0 } }], milestones: [], wow: [] },
@@ -923,7 +961,7 @@ describe('home-page — create with active filter', () => {
 
     await vi.waitFor(() => {
       const toastEl = document.querySelector('#toast-container .socle-toast-success');
-      expect(toastEl?.textContent).toContain('Goal saved');
+      expect(toastEl?.textContent).toContain('“Visible goal” goal saved');
     });
     expect(el.shadowRoot.querySelector('#capstone-list goal-item')?.hidden).toBe(false);
   });
@@ -1661,7 +1699,8 @@ describe('home-page — aggregate goals', () => {
     }));
     await vi.waitFor(() =>
       expect(document.querySelector('#toast-container .socle-toast-success')?.textContent)
-        .toContain('Goal saved'));
+        // The live title, not the one captured when the dialog opened.
+        .toContain('“Renamed” goal saved'));
   });
 });
 
@@ -1773,6 +1812,12 @@ describe('home-page — date filter covers every goal type', () => {
   });
 });
 
+// Undo is rendered last so it keeps the end-edge position; every earlier
+// button carries .socle-toast-btn-secondary (Socle 1.7.0's multi-action toast).
+function undoBtn() {
+  return document.querySelector('#toast-container .socle-toast-btn:not(.socle-toast-btn-secondary)');
+}
+
 describe('home-page — goal move/copy with clear-progress', () => {
   const logged = { id: 'g1', title: 'Gym', tracking: { type: 'weekly', target: 3, entries: ['2026-06-01', '2026-06-03'] } };
 
@@ -1793,6 +1838,24 @@ describe('home-page — goal move/copy with clear-progress', () => {
       detail: { goal: structuredClone(logged), fromYear: '2026', fromSection: 'milestones', ...detail },
     }));
   }
+
+  it('names the moved goal and its destination section in the toast', async () => {
+    _resetToast();
+    const el = await seed();
+    move(el, { toYear: '2027', toSection: 'wow', copy: false, resetProgress: false });
+    await vi.waitFor(() =>
+      expect(document.querySelector('#toast-container .socle-toast-success')?.textContent)
+        .toContain('“Gym” goal moved to Wow Moments'));
+  });
+
+  it('names the copied goal in the toast', async () => {
+    _resetToast();
+    const el = await seed();
+    move(el, { toYear: '2027', toSection: 'milestones', copy: true, resetProgress: false });
+    await vi.waitFor(() =>
+      expect(document.querySelector('#toast-container .socle-toast-success')?.textContent)
+        .toContain('“Gym” goal copied to Milestones'));
+  });
 
   it('carries the log across by default, exactly as before', async () => {
     const el = await seed();
@@ -1829,11 +1892,36 @@ describe('home-page — goal move/copy with clear-progress', () => {
     const el = await seed();
     move(el, { toYear: '2027', toSection: 'focus', copy: false, resetProgress: true });
     await vi.waitFor(() => expect(getState().goals['2026'].milestones).toEqual([]));
-    await vi.waitFor(() => expect(document.querySelector('#toast-container .socle-toast-btn')).toBeTruthy());
-    document.querySelector('#toast-container .socle-toast-btn').click();
+    await vi.waitFor(() => expect(undoBtn()).toBeTruthy());
+    undoBtn().click();
     await vi.waitFor(() =>
       expect(getState().goals['2026'].milestones[0].tracking.entries).toEqual(['2026-06-01', '2026-06-03'])
     );
     expect(getState().goals['2027']?.focus ?? []).toEqual([]);
+  });
+
+  it('offers Go to alongside Undo, with Undo last', async () => {
+    _resetToast();
+    const el = await seed();
+    move(el, { toYear: '2027', toSection: 'focus', copy: false, resetProgress: false });
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll('#toast-container .socle-toast-btn').length).toBe(2));
+    const labels = [...document.querySelectorAll('#toast-container .socle-toast-btn')]
+      .map(b => b.textContent);
+    expect(labels).toEqual(['Go to', 'Undo']);
+    // Undo must stay at the end edge, so it is the non-secondary one.
+    expect(undoBtn().textContent).toBe('Undo');
+  });
+
+  it('Go to hands the moved goal to the destination year via pendingFocus', async () => {
+    _resetToast();
+    const el = await seed();
+    move(el, { toYear: '2027', toSection: 'focus', copy: false, resetProgress: false });
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll('#toast-container .socle-toast-btn').length).toBe(2));
+    document.querySelector('#toast-container .socle-toast-btn').click(); // Go to
+    // Left set deliberately: only the page instance that finds the goal clears
+    // it (see _applyPendingGoalFocus), and this page is on 2026.
+    expect(getState().pendingFocus).toEqual({ kind: 'goal', id: 'g1' });
   });
 });

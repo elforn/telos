@@ -120,6 +120,6 @@ test.describe('Create while filter hides the result', () => {
         ?.querySelector('#capstone-list goal-item');
       return item?._goal?.title === 'Visible goal' && item.hidden === false;
     });
-    await expect(page.locator('.socle-toast-success')).toContainText('Goal saved');
+    await expect(page.locator('.socle-toast-success')).toContainText('goal saved');
   });
 });

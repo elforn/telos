@@ -29,6 +29,8 @@ import { isGhostClickAfterDelete } from '../utils/delete-ghost-guard.js';
 import { nextColor } from '../utils/color-palette.js';
 import { buildListHandoff, buildItemHandoff, buildItemsHandoff, shareHandoff } from '../utils/handoff.js';
 import { shareMarkdown } from '../utils/share-markdown.js';
+import { shortTitle } from '../utils/short-title.js';
+import { moveToast } from '../utils/move-toast.js';
 
 const EXPORT_MODE_LIST      = 'list';
 const EXPORT_MODE_SELECTION = 'selection';
@@ -736,7 +738,7 @@ class ListDetailPage extends AppElement {
       const snap = this._listEditSnapshot;
       this._listEditSnapshot = null;
       if (snap && JSON.stringify(getState().lists) !== JSON.stringify(snap)) {
-        toast(t('lists.toast-list-saved'), 'success',
+        toast(t('lists.toast-list-saved', { name: this._listNameRef() }), 'success',
           { action: { label: t('undo.button'), onClick: () => setState('lists', snap) } });
       }
     };
@@ -751,7 +753,8 @@ class ListDetailPage extends AppElement {
       setState('lists', (getState().lists ?? []).map(l =>
         l.id === this._listId ? { ...l, archived } : l
       ));
-      toast(t(archived ? 'lists.toast-list-archived' : 'lists.toast-list-unarchived'), 'success');
+      toast(t(archived ? 'lists.toast-list-archived' : 'lists.toast-list-unarchived',
+        { name: this._listNameRef() }), 'success');
     };
     this._onArchiveToggle = () => this._setArchived(!this._archived);
     this.listen(this.shadowRoot.querySelector('#archive-toggle-btn'), 'click', this._onArchiveToggle);
@@ -798,11 +801,12 @@ class ListDetailPage extends AppElement {
     this.listen(this._itemList, 'item-tap', this._onItemTap);
 
     this._onItemDelete = e => {
+      const title = shortTitle(e.detail.item.title);
       withUndo({
         getSnapshot: () => getState().lists,
         apply:       () => this._deleteItem(e.detail.item.id),
         restore:     snapshot => setState('lists', snapshot),
-        message:     t('lists.toast-item-deleted'),
+        message:     t('lists.toast-item-deleted', { title }),
         undoLabel:   t('undo.button'),
       });
     };
@@ -856,10 +860,10 @@ class ListDetailPage extends AppElement {
           ? ((getState().lists ?? []).find(l => l.id === this._listId)?.items ?? []).find(i => i.id === createdId)
           : null;
         if (created && this._itemFilterActive() && !this._itemMatchesFilter(created)) {
-          toast(t('lists.toast-item-hidden'), 'info',
+          toast(t('lists.toast-item-hidden', { title: shortTitle(created.title) }), 'info',
             { action: { label: t('filter.toast-show'), onClick: () => this._revealCreatedItem(created.id) } });
         } else {
-          toast(t('lists.toast-item-saved'), 'success',
+          toast(t('lists.toast-item-saved', { title: this._itemTitleRef(this._editingItem?.id) }), 'success',
             { action: { label: t('undo.button'), onClick: () => setState('lists', snap) } });
         }
       }
@@ -882,7 +886,7 @@ class ListDetailPage extends AppElement {
             this._deleteItem(this._editingItem.id);
           },
           restore:     snapshot => setState('lists', snapshot),
-          message:     t('lists.toast-item-deleted'),
+          message:     t('lists.toast-item-deleted', { title: this._itemTitleRef(this._editingItem.id) }),
           undoLabel:   t('undo.button'),
         });
       }
@@ -964,34 +968,62 @@ class ListDetailPage extends AppElement {
       const item         = this._editingItem;
       const updatedItem  = { ...item, title, status, note, url, dueDate, tags, color };
       const currentLists = getState().lists ?? [];
+      // Snapshot before any write, so the toast can offer an Undo beside Go to
+      // — a move takes the item out of this list, which is worth being able to
+      // reverse without hunting it down in the destination.
+      const snapshot = currentLists;
       const targetNames  = currentLists
         .filter(l => targetListIds.includes(l.id))
         .map(l => l.name);
       if (newListName) targetNames.unshift(newListName);
+
+      // Where each clone lands is captured up front rather than generated
+      // inline, so a single destination can be offered a Go to pointing at the
+      // actual landed row. A plain move into one other list keeps the item's
+      // own id — nothing is cloned — so that case maps to itself.
+      const newListId = newListName ? crypto.randomUUID() : null;
+      const landed = new Map(targetListIds.map(id => [id, crypto.randomUUID()]));
+      if (newListId) landed.set(newListId, crypto.randomUUID());
 
       const updatedLists = currentLists.map(l => {
         if (l.id === this._listId) {
           const items = (l.items ?? []).map(i => i.id === item.id ? updatedItem : i);
           const kept = copy ? items : items.filter(i => i.id !== item.id);
           const selfCopy = copy && targetListIds.includes(l.id)
-            ? [{ ...updatedItem, id: crypto.randomUUID() }] : [];
+            ? [{ ...updatedItem, id: landed.get(l.id) }] : [];
           return { ...l, items: [...kept, ...selfCopy] };
         }
         if (targetListIds.includes(l.id)) {
-          return { ...l, items: [...(l.items ?? []), { ...updatedItem, id: crypto.randomUUID() }] };
+          return { ...l, items: [...(l.items ?? []), { ...updatedItem, id: landed.get(l.id) }] };
         }
         return l;
       });
-      if (newListName) {
-        updatedLists.push({ id: crypto.randomUUID(), name: newListName, items: [{ ...updatedItem, id: crypto.randomUUID() }] });
+      if (newListId) {
+        updatedLists.push({ id: newListId, name: newListName, items: [{ ...updatedItem, id: landed.get(newListId) }] });
       }
       setState('lists', updatedLists);
+      // item-dialog closes the modal immediately after dispatching item-move,
+      // so item-closed fires next and would see `lists` changed and raise its
+      // own "item saved" toast — which replaces this one (the module keeps a
+      // single active toast). That is why the move confirmation, and so its Go
+      // to, was never actually visible in the app. Same suppression the delete
+      // path above already uses for the same reason.
+      this._itemEditSnapshot = null;
 
       const n = targetListIds.length + (newListName ? 1 : 0);
+      // The title from the event detail, not the stored item's — a rename in
+      // the same dialog session is part of what just moved.
+      const ref = shortTitle(title);
       const msg = copy
-        ? (n === 1 ? t('item-dialog.copy-toast', { name: targetNames[0] }) : t('item-dialog.copy-toast-many', { n }))
-        : (n === 1 ? t('item-dialog.move-toast', { name: targetNames[0] }) : t('item-dialog.move-toast-many', { n }));
-      toast(msg, 'success');
+        ? (n === 1 ? t('item-dialog.copy-toast', { name: targetNames[0], title: ref }) : t('item-dialog.copy-toast-many', { n, title: ref }))
+        : (n === 1 ? t('item-dialog.move-toast', { name: targetNames[0], title: ref }) : t('item-dialog.move-toast-many', { n, title: ref }));
+      // Go to only for a single destination — with several there is no one
+      // place to go. No Undo to sit beside: this flow has never had one.
+      const dests = newListId ? [...targetListIds, newListId] : targetListIds;
+      moveToast(msg, {
+        goTo: dests.length === 1 ? () => this._focusInList(dests[0], landed.get(dests[0])) : undefined,
+        undo: () => setState('lists', snapshot),
+      });
     };
     this.listen(this._dialog, 'item-move', this._onItemMove);
 
@@ -1000,6 +1032,9 @@ class ListDetailPage extends AppElement {
       const { title, status, note, url, dueDate, tags, color, year, section } = e.detail;
       const item    = this._editingItem;
       const goalId  = crypto.randomUUID();
+      // Promote writes to both slices, so an Undo has to restore both.
+      const snapGoals = getState().goals;
+      const snapLists = getState().lists;
       const goal    = { id: goalId, title, tags: [...(tags ?? [])], dueDate, color, tracking: { type: 'percentage', value: 0 } };
       const state   = getState();
       const yearStr = String(year);
@@ -1020,8 +1055,17 @@ class ListDetailPage extends AppElement {
           : l
       ));
 
+      this._itemEditSnapshot = null; // see _onItemMove — promote closes the dialog too
+
       const sectionLabel = t(`item-dialog.goal-section-${section}`);
-      toast(t('item-dialog.promote-toast', { year: yearStr, section: sectionLabel }), 'success');
+      moveToast(t('item-dialog.promote-toast',
+        { year: yearStr, section: sectionLabel, title: shortTitle(title) }), {
+        goTo: () => this._focusGoalInYear(yearStr, goalId),
+        undo: () => {
+          setState('goals', snapGoals);
+          setState('lists', snapLists);
+        },
+      });
     };
     this.listen(this._dialog, 'item-promote', this._onItemPromote);
 
@@ -1221,6 +1265,7 @@ class ListDetailPage extends AppElement {
       const { targetListIds, newListName, copy } = e.detail;
       const ids          = [...this._selectedIds];
       const currentLists = getState().lists ?? [];
+      const snapshot     = currentLists;
       const sourceItems  = (currentLists.find(l => l.id === this._listId)?.items ?? [])
         .filter(i => ids.includes(i.id));
       const targetNames  = currentLists
@@ -1241,17 +1286,27 @@ class ListDetailPage extends AppElement {
         }
         return l;
       });
-      if (newListName) {
+      const newBulkListId = newListName ? crypto.randomUUID() : null;
+      if (newBulkListId) {
         const clones = sourceItems.map(i => ({ ...i, id: crypto.randomUUID() }));
-        updatedLists.push({ id: crypto.randomUUID(), name: newListName, items: clones });
+        updatedLists.push({ id: newBulkListId, name: newListName, items: clones });
       }
       setState('lists', updatedLists);
 
-      const n   = targetListIds.length + (newListName ? 1 : 0);
+      // Destination count (m) vs selected-item count (n) — the single-item
+      // strings above name the item itself, which a bulk move can't.
+      const m   = targetListIds.length + (newListName ? 1 : 0);
+      const n   = ids.length;
       const msg = copy
-        ? (n === 1 ? t('item-dialog.copy-toast', { name: targetNames[0] }) : t('item-dialog.copy-toast-many', { n }))
-        : (n === 1 ? t('item-dialog.move-toast', { name: targetNames[0] }) : t('item-dialog.move-toast-many', { n }));
-      toast(msg, 'success');
+        ? (m === 1 ? t('list-detail.bulk-copy-toast', { n, name: targetNames[0] }) : t('list-detail.bulk-copy-toast-many', { n, m }))
+        : (m === 1 ? t('list-detail.bulk-move-toast', { n, name: targetNames[0] }) : t('list-detail.bulk-move-toast-many', { n, m }));
+      // One destination gets a Go to; no flash target, since a bulk move has
+      // no single row to point at — landing on the list is the whole offer.
+      const bulkDest = m === 1 ? (targetListIds[0] ?? newBulkListId) : null;
+      moveToast(msg, {
+        goTo: bulkDest ? () => this._focusInList(bulkDest, null) : undefined,
+        undo: () => setState('lists', snapshot),
+      });
       if (!copy) this._exitSelectionMode();
     };
     this.listen(this._bulkPickerDialog, 'list-pick', this._onBulkListPick);
@@ -1589,6 +1644,35 @@ class ListDetailPage extends AppElement {
 
   _deleteItem(id) {
     this._mutateItems(items => items.filter(i => i.id !== id));
+  }
+
+  // Short, quotable references for toast messages. Both read the live store
+  // rather than the captured _editingItem / rendered name, which go stale the
+  // moment the user renames the item or list in the same dialog session — and
+  // the "saved" toast fires on close, after exactly that rename.
+  _itemTitleRef(id) {
+    const list = (getState().lists ?? []).find(l => l.id === this._listId);
+    const item = (list?.items ?? []).find(i => i.id === id);
+    return shortTitle(item?.title ?? this._editingItem?.title);
+  }
+
+  // Jump to where something landed and flash it, reusing the same pendingFocus
+  // handoff the Upcoming dialog's row taps use (bottom-nav.js's
+  // _onUpcomingRowTap). The signal is set before navigate(): see
+  // _applyPendingItemFocus on why only a page that matches clears it. Pass
+  // id = null to land on the list without singling out a row.
+  _focusInList(listId, id) {
+    if (id) setRuntimeState('pendingFocus', { kind: 'item', id });
+    navigate(`${BASE_PATH}lists/${listId}`);
+  }
+
+  _focusGoalInYear(year, id) {
+    setRuntimeState('pendingFocus', { kind: 'goal', id });
+    navigate(`${BASE_PATH}${year}`);
+  }
+
+  _listNameRef() {
+    return shortTitle((getState().lists ?? []).find(l => l.id === this._listId)?.name);
   }
 
   _deleteCurrentList() {

@@ -10,6 +10,7 @@ import '../components/list-dialog/list-dialog.js';
 import '../components/lists-page-item/lists-page-item.js';
 import '../../_lib/modules/modal-dialog/modal-dialog.js';
 import { nextColor } from '../utils/color-palette.js';
+import { shortTitle } from '../utils/short-title.js';
 import { onDayChange } from '../utils/day-change-watcher.js';
 import '../components/date-filter-row/date-filter-row.js';
 import { icons } from '../icons.js';
@@ -251,10 +252,10 @@ class ListsPage extends AppElement {
       const snapshot = getState().lists ?? [];
       const list = this._create(name, color);
       if (this._listFilterActive() && !this._listMatchesFilter(list)) {
-        toast(t('lists.toast-list-hidden'), 'info',
+        toast(t('lists.toast-list-hidden', { name: shortTitle(name) }), 'info',
           { action: { label: t('filter.toast-show'), onClick: () => this._revealCreatedList(list.id) } });
       } else {
-        toast(t('lists.toast-list-saved'), 'success',
+        toast(t('lists.toast-list-saved', { name: shortTitle(name) }), 'success',
           { action: { label: t('undo.button'), onClick: () => setState('lists', snapshot) } });
       }
     };
@@ -379,7 +380,7 @@ class ListsPage extends AppElement {
       if (!value) return;
       const { snapshot, listName } = value;
       setRuntimeState('pendingListUndo', null);
-      toast(t('lists.toast-list-deleted', { name: listName }), 'info', { action: { label: t('undo.button'), onClick: () => setState('lists', snapshot) } });
+      toast(t('lists.toast-list-deleted', { name: shortTitle(listName) }), 'info', { action: { label: t('undo.button'), onClick: () => setState('lists', snapshot) } });
     };
     this.watch('pendingListUndo', this._onPendingListUndo);
   }
