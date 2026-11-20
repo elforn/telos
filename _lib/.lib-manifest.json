@@ -1,5 +1,5 @@
 {
-  "version": "1.6.0",
+  "version": "1.7.1",
   "files": {
     "_lib/core/app-element.js": "e52b619d63a56c23dbd29e67951795487871b4acc75d9bbce64bbb006d257dba",
     "_lib/core/app-element.test.js": "7bfaf1130b09a4c9a1b27773f5ba766b0ef0599b924740daca98e934d6d05419",
@@ -65,8 +65,8 @@
     "_lib/modules/sync/sync.test.js": "a1b0580ad4dfd3577adcf4304c08d75f036716b21fa8c9f284e506947026acb3",
     "_lib/modules/sync/zip.js": "f01826b721a771fe34fc2b7714ffbeaa3a4605b4a82de4ccb71c9025178ec8bd",
     "_lib/modules/sync/zip.test.js": "906d99d95953d2f419df653ad04a8727f32a907d41720e0d1ece813817110eb8",
-    "_lib/modules/toast/toast.js": "686647eb3426116dff4dad58a51847d4142c10c4b67df6b13b2cbbb09db0d340",
-    "_lib/modules/toast/toast.test.js": "121fc5b421f53c9d16271cc1cfefb3ca13e6ee61c00de89b531fb8f8b707a76c",
+    "_lib/modules/toast/toast.js": "e63bf7dd43347364c50c1b3aef75694a7e655b57ee09c46c9c496aa8b92e062c",
+    "_lib/modules/toast/toast.test.js": "d306d5f1e5fe39856b032ab72ff1b2d7494b786bca1a9fc98702e0aa3ff080e4",
     "_lib/modules/toast/undo.js": "f53987b0de5cdce7e7f6730450ce759a53b65414952a189f45d5183a285b1d20",
     "_lib/modules/toast/undo.test.js": "126aabb8d1b90ff7f5e3b74b31343ecdf1e65fa9424333641b5e4c8464662004",
     "utils/build.js": "6077ef4ef56c5c234d1bdc7d1903cc128fc289098a423ca2b6ec567f822d4b08"
