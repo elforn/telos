@@ -870,6 +870,32 @@ describe('list-detail-page — item-promote', () => {
     expect(goalId).toBeTruthy();
   });
 
+  it('Go to (on a promoted item) hands the goal to its year via pendingFocus, and suppresses bottom-nav\'s scroll restore', async () => {
+    _resetToast();
+    await boot({ dbName: freshName(), initialState: { lists: [{ ...LIST, items: [ITEM] }], goals: {} } });
+    const el = mount();
+    await vi.waitFor(() => expect(el.shadowRoot.querySelector('list-item')).not.toBeNull());
+
+    el.shadowRoot.querySelector('#item-list').dispatchEvent(new CustomEvent('item-tap', {
+      bubbles: true, composed: true, detail: { item: ITEM },
+    }));
+    el.shadowRoot.querySelector('#dialog').dispatchEvent(new CustomEvent('item-promote', {
+      bubbles: true, composed: true,
+      detail: { title: 'Flowers', status: 'open', tags: [], year: '2026', section: 'milestones' },
+    }));
+
+    const btns = await vi.waitFor(() => {
+      const b = [...document.querySelectorAll('#toast-container .socle-toast-btn')];
+      expect(b.map(x => x.textContent)).toEqual(['Go to', 'Undo']);
+      return b;
+    });
+    const goalId = getState().goals['2026'].milestones[0].id;
+
+    btns[0].click(); // Go to
+    expect(getState().pendingFocus).toEqual({ kind: 'goal', id: goalId });
+    expect(getState().suppressScrollRestore).toBe(true);
+  });
+
   it('new goal has the canonical percentage-tracking shape', async () => {
     await boot({ dbName: freshName(), initialState: { lists: [{ ...LIST, items: [ITEM] }], goals: {} } });
     const el = mount();
@@ -2290,6 +2316,9 @@ describe('list-detail-page — pendingFocus (Upcoming dialog row tap)', () => {
     setRuntimeState('pendingFocus', { kind: 'item', id: 'i1' });
 
     expect(scrollSpy).toHaveBeenCalledOnce();
+    // The flash itself waits for the browser's 'scrollend' (so it doesn't play
+    // out while the element is still off-screen mid-scroll) — see nav-flash.js.
+    document.dispatchEvent(new Event('scrollend'));
     expect(itemEl.classList.contains('nav-flash')).toBe(true);
     // The tap lands you on the item in its real list context — it does not
     // also pop the edit modal.

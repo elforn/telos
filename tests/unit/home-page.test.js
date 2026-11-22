@@ -1362,6 +1362,9 @@ describe('home-page — pendingFocus (Upcoming dialog row tap)', () => {
     setRuntimeState('pendingFocus', { kind: 'goal', id: 'm1' });
 
     expect(scrollSpy).toHaveBeenCalledOnce();
+    // The flash itself waits for the browser's 'scrollend' (so it doesn't play
+    // out while the element is still off-screen mid-scroll) — see nav-flash.js.
+    document.dispatchEvent(new Event('scrollend'));
     expect(goalEl.classList.contains('nav-flash')).toBe(true);
     // The tap lands you on the goal in its real year/section context — it
     // does not also pop the edit modal.
@@ -1389,6 +1392,7 @@ describe('home-page — pendingFocus (Upcoming dialog row tap)', () => {
     expect(goalEl.hidden).toBe(false);
     expect(el.shadowRoot.querySelector('#fstate-archived').classList.contains('active')).toBe(true);
     expect(scrollSpy).toHaveBeenCalledOnce();
+    document.dispatchEvent(new Event('scrollend'));
     expect(goalEl.classList.contains('nav-flash')).toBe(true);
   });
 
@@ -1923,5 +1927,15 @@ describe('home-page — goal move/copy with clear-progress', () => {
     // Left set deliberately: only the page instance that finds the goal clears
     // it (see _applyPendingGoalFocus), and this page is on 2026.
     expect(getState().pendingFocus).toEqual({ kind: 'goal', id: 'g1' });
+  });
+
+  it('Go to also suppresses bottom-nav\'s own scroll restore, so it can\'t clobber the pendingFocus scrollIntoView', async () => {
+    _resetToast();
+    const el = await seed();
+    move(el, { toYear: '2027', toSection: 'focus', copy: false, resetProgress: false });
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll('#toast-container .socle-toast-btn').length).toBe(2));
+    document.querySelector('#toast-container .socle-toast-btn').click(); // Go to
+    expect(getState().suppressScrollRestore).toBe(true);
   });
 });

@@ -31,6 +31,7 @@ import { buildListHandoff, buildItemHandoff, buildItemsHandoff, shareHandoff } f
 import { shareMarkdown } from '../utils/share-markdown.js';
 import { shortTitle } from '../utils/short-title.js';
 import { moveToast } from '../utils/move-toast.js';
+import { scrollIntoViewAndFlash } from '../utils/nav-flash.js';
 
 const EXPORT_MODE_LIST      = 'list';
 const EXPORT_MODE_SELECTION = 'selection';
@@ -1668,6 +1669,7 @@ class ListDetailPage extends AppElement {
 
   _focusGoalInYear(year, id) {
     setRuntimeState('pendingFocus', { kind: 'goal', id });
+    setRuntimeState('suppressScrollRestore', true);
     navigate(`${BASE_PATH}${year}`);
   }
 
@@ -1814,10 +1816,7 @@ class ListDetailPage extends AppElement {
     if (!el) return;
     setRuntimeState('pendingFocus', null);
 
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
-    el.classList.add('nav-flash');
-    setTimeout(() => el.classList.remove('nav-flash'), 900);
+    scrollIntoViewAndFlash(el, { block: 'center' });
   }
 
   _itemFilterActive() {

@@ -674,11 +674,25 @@ class GoalItem extends Gestures(AppElement) {
         /* Toggled externally (home-page.js) after scrollIntoView, when this
            row is the destination of an Upcoming-dialog row tap — a longer,
            gentler pulse than .log-tick's since this marks "you were brought
-           here", not a routine action's confirmation. */
+           here", not a routine action's confirmation. Uses --color-text-primary
+           (near-black on the light theme, near-white on dark) rather than an
+           accent-tinted colour-mix like .log-tick's: the accent is a
+           user-customisable per-year hex with no guaranteed contrast against
+           --color-surface, and this ring specifically needs to read clearly
+           regardless of theme or accent choice. overflow/z-index mirror
+           :host(.celebrating) exactly (see its own note below on why z-index
+           must clear 1, not match it) — .bar's outline-offset pushes the ring
+           outside .bar's own box, and :host's default overflow: hidden was
+           clipping the top/bottom of it against the next row's flush edge,
+           reading as though an adjacent row were covering the flash. */
         @keyframes nav-flash-ring {
           0%   { outline-color: transparent; }
-          25%  { outline-color: color-mix(in srgb, var(--color-accent) 70%, transparent); }
+          25%  { outline-color: var(--color-text-primary); }
           100% { outline-color: transparent; }
+        }
+        :host(.nav-flash) {
+          overflow: visible;
+          z-index: 5;
         }
         :host(.nav-flash) .bar {
           outline: 3px solid transparent;

@@ -19,7 +19,7 @@ vi.mock('../../_lib/modules/notifications/periodic-sync.js', () => ({
 }));
 
 import '../../app/components/bottom-nav/bottom-nav.js';
-import { boot, setState, getState } from '../../_lib/core/store/store.js';
+import { boot, setState, getState, setRuntimeState } from '../../_lib/core/store/store.js';
 import { navigate } from '../../_lib/core/router/router.js';
 import { repairInstallation } from '../../_lib/core/sw-manager/sw-repair.js';
 import { backupBeforeRepair } from '../../app/utils/backup-before-repair.js';
@@ -320,6 +320,29 @@ describe('bottom-nav — year navigate scroll restoration', () => {
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => { cb(0); return 0; });
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     mount();
+    navTo('/2025');
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+  });
+
+  it('skips the scroll restore when suppressScrollRestore is set (a pendingFocus-driven jump)', () => {
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => { cb(0); return 0; });
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const el = mount();
+    el._scrollPositions['/2026'] = 350;
+    setRuntimeState('suppressScrollRestore', true);
+    navTo('/2026');
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('clears suppressScrollRestore after consuming it, so the next ordinary navigation restores scroll again', () => {
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => { cb(0); return 0; });
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    mount();
+    setRuntimeState('suppressScrollRestore', true);
+    navTo('/2026');
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(getState().suppressScrollRestore).toBeFalsy();
+
     navTo('/2025');
     expect(scrollTo).toHaveBeenCalledWith(0, 0);
   });
@@ -975,6 +998,11 @@ describe('bottom-nav — Upcoming bell', () => {
     }));
     expect(getState().pendingFocus).toEqual({ kind: 'goal', id: 'c' });
     expect(navigate).toHaveBeenCalledWith(`/${YEAR}`);
+    // Set so _onNavEvent skips its own scroll-position restore for this one
+    // navigation — otherwise it would clobber the scrollIntoView the
+    // destination page's pendingFocus handler is about to do. See the year
+    // navigate scroll restoration tests below for the consuming side.
+    expect(getState().suppressScrollRestore).toBe(true);
   });
 
   it('an item row tap sets pendingFocus and navigates to its list', () => {

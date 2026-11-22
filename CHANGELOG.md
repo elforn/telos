@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [3.13.1] — 2026-11-22
+
+### Fixed
+- **Tapping a goal under the bell, or using a move toast's Go to, now actually lands you on the goal.** Both already navigated to the right year, but a separate scroll-position memory — the one that puts you back where you were when you swipe between years — was overriding it a moment later, so you'd land back wherever you'd last scrolled to in that year instead of on the goal itself, often leaving it below the fold. The two no longer fight: a jump to a specific goal now wins.
+- **The highlight that marks the goal or item you jumped to was easy to miss, for two reasons.** It used to start the instant the screen began scrolling, so by the time the row actually came into view the highlight had already faded — it now waits for the scroll to finish first. It was also getting clipped by the row above or below it, and used a colour that could read as low-contrast against the background — it now sits above neighbouring rows and flashes a colour that's always dark against a light background and light against a dark one.
+
+---
+
 ## [3.13.0] — 2026-11-20
 
 ### Added

@@ -117,6 +117,22 @@ test.describe('Upcoming dialog', () => {
     );
     expect(title).toBe('Ship investor deck');
 
+    // While flashing, the row must clear the ambient z-index: 1 every row
+    // already sits at (row-chrome.js) and stop clipping its own outline —
+    // otherwise the ring is cut off at the row's own top/bottom edge and
+    // loses the paint-order tie against whichever row comes after it. Only a
+    // real browser can verify this: happy-dom's computed style doesn't model
+    // stacking contexts or outline clipping against overflow: hidden.
+    const flashedStyle = await page.evaluate(() => {
+      const el = document.querySelector('app-router').shadowRoot
+        .querySelector('home-page').shadowRoot
+        .querySelector('#capstone-list goal-item');
+      const hostStyle = getComputedStyle(el);
+      return { zIndex: hostStyle.zIndex, overflow: hostStyle.overflow };
+    });
+    expect(flashedStyle.zIndex).toBe('5');
+    expect(flashedStyle.overflow).toBe('visible');
+
     const dialogOpen = await page.evaluate(() =>
       document.querySelector('app-router')?.shadowRoot
         ?.querySelector('home-page')?.shadowRoot
@@ -161,6 +177,15 @@ test.describe('Upcoming dialog', () => {
         .querySelector('.title').textContent
     );
     expect(title).toBe('Renew passport');
+
+    // list-item has no overflow set on :host (unlike goal-item), so only
+    // z-index needs to clear the ambient row-chrome.js z-index: 1 here.
+    const flashedZIndex = await page.evaluate(() =>
+      getComputedStyle(document.querySelector('app-router').shadowRoot
+        .querySelector('list-detail-page').shadowRoot
+        .querySelector('list-item')).zIndex
+    );
+    expect(flashedZIndex).toBe('5');
 
     const dialogOpen = await page.evaluate(() =>
       document.querySelector('app-router')?.shadowRoot

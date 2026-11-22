@@ -362,11 +362,21 @@ class ListItem extends Gestures(AppElement) {
 
         /* Toggled externally (list-detail-page.js) after scrollIntoView, when
            this row is the destination of an Upcoming-dialog row tap — mirrors
-           goal-item's own .nav-flash exactly. */
+           goal-item's own .nav-flash exactly, including why it uses
+           --color-text-primary (near-black on light, near-white on dark)
+           rather than an accent-tinted colour-mix: the ring needs to read
+           clearly regardless of theme or the per-year accent colour. z-index
+           (no overflow toggle needed here — :host has no overflow set, see
+           :host(.done-celebrate)'s own note just above) clears the row's own
+           z-index: 1 stacking layer so the ring isn't covered by the next
+           row's flush top/bottom edge. */
         @keyframes nav-flash-ring {
           0%   { outline-color: transparent; }
-          25%  { outline-color: color-mix(in srgb, var(--color-app-accent) 70%, transparent); }
+          25%  { outline-color: var(--color-text-primary); }
           100% { outline-color: transparent; }
+        }
+        :host(.nav-flash) {
+          z-index: 5;
         }
         :host(.nav-flash) .row {
           outline: 3px solid transparent;

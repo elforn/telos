@@ -28,6 +28,7 @@ import { nextColor } from '../utils/color-palette.js';
 import { shortTitle } from '../utils/short-title.js';
 import { moveToast } from '../utils/move-toast.js';
 import { aggregateScore, aspectAverages, REFLECTION_ASPECTS } from '../utils/reflection.js';
+import { scrollIntoViewAndFlash } from '../utils/nav-flash.js';
 
 const FILTER_SHAPE = {
   query:          { kind: 'string' },
@@ -1232,6 +1233,7 @@ class HomePage extends AppElement {
   // _applyPendingGoalFocus on why it is only cleared by a page that matches.
   _focusGoal(year, id) {
     setRuntimeState('pendingFocus', { kind: 'goal', id });
+    setRuntimeState('suppressScrollRestore', true);
     navigate(`${BASE_PATH}${year}`);
   }
 
@@ -1379,10 +1381,7 @@ class HomePage extends AppElement {
       this._syncFilterUI();
     }
 
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
-    el.classList.add('nav-flash');
-    setTimeout(() => el.classList.remove('nav-flash'), 900);
+    scrollIntoViewAndFlash(el, { block: 'center' });
   }
 
   _goalFilterActive() {

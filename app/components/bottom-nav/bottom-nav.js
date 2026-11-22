@@ -927,7 +927,18 @@ class BottomNav extends AppElement {
       const m = rest.match(/^(\d{4})$/);
       if (m) {
         this._currentYear = parseInt(m[1], 10);
-        this._restoreScroll(path);
+        // A pendingFocus-driven jump (Upcoming row tap, move-toast "Go to")
+        // sets this flag in the store before calling navigate() specifically
+        // so it's already true by the time this listener runs, regardless of
+        // listener registration order — _restoreScroll's rAF scroll would
+        // otherwise clobber the smooth scrollIntoView the destination page's
+        // own pendingFocus handler is about to do, landing back at whatever
+        // scroll position was last saved for that year instead of on the goal.
+        if (getState().suppressScrollRestore) {
+          setRuntimeState('suppressScrollRestore', null);
+        } else {
+          this._restoreScroll(path);
+        }
       }
       this._updateActive();
     };
@@ -1443,6 +1454,7 @@ class BottomNav extends AppElement {
       const { kind, id, year, listId } = e.detail;
       if (kind === 'goal') {
         setRuntimeState('pendingFocus', { kind: 'goal', id });
+        setRuntimeState('suppressScrollRestore', true);
         navigate(`${BASE_PATH}${year}`);
       } else {
         setRuntimeState('pendingFocus', { kind: 'item', id });
