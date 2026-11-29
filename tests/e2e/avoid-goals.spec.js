@@ -296,7 +296,7 @@ test.describe('Avoid goals', () => {
     }, chipIso);
 
     // Avoid inverts the pressed/highlighted convention every other type
-    // uses (see goal-dialog.js's _onFixDayChipClick/_renderFixDayChips): a
+    // uses (see goal-dialog.js's _onDayChipClick/_renderDayChipsInto): a
     // clean day is pressed by default, so logging a slip here flips this
     // chip to aria-pressed="false", not "true".
     await page.waitForFunction(iso =>
@@ -307,7 +307,7 @@ test.describe('Avoid goals', () => {
     , chipIso);
 
     // aria-label's "slipped"/"logged" suffix is only computed by
-    // _renderFixDayChips on a real render pass, not live-updated by the
+    // _renderDayChipsInto on a real render pass, not live-updated by the
     // click handler (which only touches aria-pressed immediately) — collapse
     // and reopen Fix-a-day to force a fresh render with the entry now present.
     await page.evaluate(() => {

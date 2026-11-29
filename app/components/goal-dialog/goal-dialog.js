@@ -10,7 +10,8 @@ import { pagesFor } from '../../utils/goal-analytics.js';
 import { icons } from '../../icons.js';
 import { installDialogSnapshot } from '../../utils/dialog-snapshot.js';
 import { installDraftToggle } from '../../utils/draft-toggle.js';
-import { percentHistory, historyValueAt, setPercent, clearPercentAt, DEFAULT_TARGET, WEEKDAYS, targetLimitsFor, isEntryType, isDecreasing, percentValue, currentPeriodCount, currentAllowanceSpent, countdownDaysRemaining, hasResettableProgress } from '../../utils/tracking.js';
+import { setPercent, clearPercentAt, DEFAULT_TARGET, WEEKDAYS, targetLimitsFor, isEntryType, isDecreasing, percentValue, currentPeriodCount, currentAllowanceSpent, countdownDaysRemaining, hasResettableProgress } from '../../utils/tracking.js';
+import { buildFixDayChipNodes, fixPctStateFor } from '../../utils/fix-day.js';
 import { scheduledDayStates } from '../../utils/frequency-urgency.js';
 import { buildDayStrip, dayStripStyles } from '../../utils/day-strip.js';
 import { todayISO } from '../../utils/today-iso.js';
@@ -138,6 +139,12 @@ class GoalDialog extends AppElement {
     this._seedTrackingDrafts(goal?.tracking);
     this._typeExpanded = false;
     this._fixDayExpanded = false;
+    this._fixDayOvExpanded = false;
+    // Where the day-chip strip should land next time it's (re)built — see
+    // _applyFixDayScroll/_captureFixDayScroll. null means "no memory yet
+    // this dialog session", which lands on today; reset on every fresh
+    // open so a new session doesn't inherit where a previous one left off.
+    this._fixDayScrollFrac = null;
     this._renderTypeSection();
 
     this._lastValidTitle   = goal?.title ?? '';
@@ -200,8 +207,11 @@ class GoalDialog extends AppElement {
       this._analyticsEl.goals = goalsFromEntries(this.availableGoals);
       this._analyticsEl.goal = goal;
       this._analyticsEl.activePage = 0;
+      this._renderFixDayOvPanel();
       this._showView('analytics');
     } else {
+      this._fixDayOvChip.hidden = true;
+      this._fixDayOvPanel.hidden = true;
       this._showView('main');
     }
   }
@@ -576,7 +586,8 @@ class GoalDialog extends AppElement {
         }
 
         .fixpct-row { display: flex; align-items: center; gap: var(--space-2); }
-        .fixpct-row #fixpct-date { flex: 1; min-inline-size: 0; }
+        .fixpct-row #fixpct-date,
+        .fixpct-row #fixpct-ov-date { flex: 1; min-inline-size: 0; }
         .fixpct-value {
           display: flex; align-items: center; gap: 2px;
           background: var(--color-surface-raised);
@@ -586,26 +597,32 @@ class GoalDialog extends AppElement {
           min-block-size: var(--touch-target);
         }
         .fixpct-value:focus-within { border-color: var(--color-accent); }
-        #fixpct-value {
+        #fixpct-value,
+        #fixpct-ov-value {
           inline-size: 3.5ch; background: none; border: none; outline: none; padding: 0;
           text-align: end; font-family: var(--font-family); font-size: var(--font-size-body);
           color: var(--color-text-primary); font-variant-numeric: tabular-nums;
         }
         #fixpct-value::-webkit-outer-spin-button,
-        #fixpct-value::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+        #fixpct-value::-webkit-inner-spin-button,
+        #fixpct-ov-value::-webkit-outer-spin-button,
+        #fixpct-ov-value::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
         .fixpct-pct { font-size: var(--font-size-caption); color: var(--color-text-secondary); }
-        #fixpct-clear {
+        #fixpct-clear,
+        #fixpct-ov-clear {
           display: flex; align-items: center; justify-content: center;
           min-inline-size: var(--touch-target); min-block-size: var(--touch-target);
           background: none; border: none; padding: 0;
           color: var(--color-text-secondary); cursor: pointer;
         }
-        #fixpct-clear svg { inline-size: var(--icon-size-sm); block-size: var(--icon-size-sm); }
+        #fixpct-clear svg,
+        #fixpct-ov-clear svg { inline-size: var(--icon-size-sm); block-size: var(--icon-size-sm); }
         /* socle 1.6.0 dropped the !important from base.js's [hidden] rule: it now
            ties a single-class rule and wins only on order, so an id selector
            setting display (1,0,0) beats it and the element renders while hidden.
            See CLAUDE.md -> hidden/display. */
-        #fixpct-clear[hidden] { display: none; }
+        #fixpct-clear[hidden],
+        #fixpct-ov-clear[hidden] { display: none; }
         .fixpct-hint {
           margin-block-start: var(--space-1);
           font-size: var(--font-size-micro);
@@ -1255,6 +1272,32 @@ class GoalDialog extends AppElement {
           flex: 1;
         }
 
+        /* Analytics' footer is the one footer that can grow: expanding
+           Fix-a-day adds a row above the button row rather than overlaying
+           the scrollable page or needing its own scroll-into-view. This
+           works because modal-dialog's own .body is flex: 1 1 auto and
+           .footer is flex-shrink: 0 inside a fixed-height dialog (see
+           modal-dialog.js's own layout) — growing this footer just shrinks
+           .body's available height by the same amount, so the fix-a-day
+           panel stays visible and the rest of the page keeps scrolling
+           underneath it. No margin-block-start on .fixday-ov-panel itself —
+           this flex gap is the only spacing it needs, same reasoning as
+           goal-analytics.js's own .page gap (see that file's history on
+           why a second margin on top of a parent gap double-spaces things). */
+        /* flex: 1 + min-inline-size: 0 — the same pair .actions itself
+           carries, now needed here too since .actions moved to an inner
+           row (the button row) and this outer wrapper is the one actually
+           slotted into modal-dialog's own flex-row .footer. Without it,
+           this div has no width ceiling of its own (a lone flex item sizes
+           to its *content's* intrinsic width by default) — the day-chip
+           strip's ~300 chips then became the content width every ancestor
+           grew to fit, so .day-chips' own overflow-x:auto reported zero
+           overflow: scrollWidth and clientWidth were both however wide the
+           full strip happened to be, confirmed via a real measurement
+           (16243px, strip and container exactly equal) rather than assumed
+           from the CSS alone. */
+        .footer-analytics { display: flex; flex-direction: column; gap: var(--space-2); flex: 1; min-inline-size: 0; }
+
         .actions-end {
           display: flex;
           align-items: center;
@@ -1499,12 +1542,27 @@ class GoalDialog extends AppElement {
         </div>
 
         <!-- ── Footer: analytics ────────────────────────────────────────── -->
-        <div slot="footer" class="actions footer-analytics" hidden>
-          <button type="button" id="analytics-edit-btn">
-            ${icons.chevronLeft}${t('goal-dialog.back-to-edit')}
-          </button>
-          <div class="actions-end">
-            <button type="button" id="analytics-close" aria-label="${t('goal-dialog.close')}">${t('goal-dialog.close')}</button>
+        <div slot="footer" class="footer-analytics" hidden>
+          <div class="fixday-ov-panel" id="fixday-ov-panel" hidden>
+            <div class="day-chips" id="fixday-ov-chips"></div>
+            <div class="fixpct-row" id="fixpct-ov-row" hidden>
+              <input type="date" id="fixpct-ov-date" class="countdown-start-input" aria-label="${t('goal-dialog.fixpct-date-label')}" />
+              <div class="fixpct-value">
+                <input type="number" id="fixpct-ov-value" min="0" max="100" inputmode="numeric" aria-label="${t('goal-dialog.fixpct-value-label')}" />
+                <span class="fixpct-pct">%</span>
+              </div>
+              <button type="button" id="fixpct-ov-clear" hidden aria-label="${t('goal-dialog.fixpct-clear')}" title="${t('goal-dialog.fixpct-clear')}">${icons.xMark}</button>
+            </div>
+            <p class="fixpct-hint" id="fixpct-ov-hint"></p>
+          </div>
+          <div class="actions">
+            <button type="button" id="analytics-edit-btn">
+              ${icons.chevronLeft}${t('goal-dialog.back-to-edit')}
+            </button>
+            <div class="actions-end">
+              <button type="button" class="field-icon-btn" id="fixday-ov-chip" hidden aria-pressed="false" aria-label="${t('goal-dialog.fixday-toggle')}" title="${t('goal-dialog.fixday-toggle')}">${icons.calendarCheck}</button>
+              <button type="button" id="analytics-close" aria-label="${t('goal-dialog.close')}">${t('goal-dialog.close')}</button>
+            </div>
           </div>
         </div>
 
@@ -1573,6 +1631,14 @@ class GoalDialog extends AppElement {
     this._footerMove    = this.shadowRoot.querySelector('.footer-move');
     this._footerAnalytics = this.shadowRoot.querySelector('.footer-analytics');
     this._analyticsEl   = this.shadowRoot.querySelector('#analytics');
+    this._fixDayOvChip  = this.shadowRoot.querySelector('#fixday-ov-chip');
+    this._fixDayOvPanel = this.shadowRoot.querySelector('#fixday-ov-panel');
+    this._fixDayOvChips = this.shadowRoot.querySelector('#fixday-ov-chips');
+    this._fixPctOvRow   = this.shadowRoot.querySelector('#fixpct-ov-row');
+    this._fixPctOvDate  = this.shadowRoot.querySelector('#fixpct-ov-date');
+    this._fixPctOvValue = this.shadowRoot.querySelector('#fixpct-ov-value');
+    this._fixPctOvClear = this.shadowRoot.querySelector('#fixpct-ov-clear');
+    this._fixPctOvHint  = this.shadowRoot.querySelector('#fixpct-ov-hint');
     this._moveYearSel   = this.shadowRoot.querySelector('#move-year-select');
     this._moveSectionGrp = this.shadowRoot.querySelector('#move-section-group');
     this._moveMoveBtn   = this.shadowRoot.querySelector('#move-btn');
@@ -1619,6 +1685,12 @@ class GoalDialog extends AppElement {
     this._fixPctValue    = this.shadowRoot.querySelector('#fixpct-value');
     this._fixPctClear    = this.shadowRoot.querySelector('#fixpct-clear');
     this._fixPctHint     = this.shadowRoot.querySelector('#fixpct-hint');
+    // Element bundles for _renderFixPctInto/_commitFixPctInto/_clearFixPctAt
+    // — one per place the percentage row appears (edit view, analytics
+    // footer), so those three methods read/write the right set without
+    // needing to know which view called them.
+    this._fixPctEls   = { dateEl: this._fixPctDate,   valueEl: this._fixPctValue,   clearEl: this._fixPctClear,   hintEl: this._fixPctHint };
+    this._fixPctOvEls = { dateEl: this._fixPctOvDate, valueEl: this._fixPctOvValue, clearEl: this._fixPctOvClear, hintEl: this._fixPctOvHint };
 
     this._isNew           = false;
     this._lastValidTitle   = '';
@@ -1816,11 +1888,21 @@ class GoalDialog extends AppElement {
     // _resetForm for where tabCount itself gets set.
     this._onModalTabChange = e => {
       const index = e.detail.index;
+      const prevIndex = this._lastTabIndex;
       // Capture wherever the tab we're LEAVING was scrolled to (both the
       // shared modal body and each chart's own internal scroll) before
       // switching anything — see _saveTabScroll/_restoreTabScroll's own
       // comments for why this is session-only, not persisted.
-      this._saveTabScroll(this._lastTabIndex);
+      this._saveTabScroll(prevIndex);
+      // Capture the fix-a-day scroll memory on every tab switch, not just
+      // on an explicit toggle-collapse — the user can just as easily hit
+      // "Back to edit" or swipe to a different page while the strip is
+      // still expanded, and the memory shared between the edit view and
+      // the analytics footer (see _captureFixDayScroll) should reflect
+      // wherever it was actually left, not go stale because it was never
+      // explicitly closed first.
+      if (prevIndex === 0 && this._fixDayExpanded) this._captureFixDayScroll(this._fixDayChips);
+      if (prevIndex > 0 && this._fixDayOvExpanded) this._captureFixDayScroll(this._fixDayOvChips);
       this._lastTabIndex = index;
       if (index === 0) {
         this._showView('main');
@@ -1837,11 +1919,49 @@ class GoalDialog extends AppElement {
       this._analyticsEl.goals = goalsFromEntries(this.availableGoals);
       this._analyticsEl.goal = this._goal;
       this._analyticsEl.activePage = index - 1;
+      // The fix-a-day footer panel is shared chrome across every analytics
+      // page, not per-page content (unlike the rest of this handler) — it
+      // only needs rebuilding when *entering* analytics from Edit (where
+      // the goal's type could have changed), not on every Score/Activity/
+      // Streaks switch, which would otherwise reset the chip strip's own
+      // scroll position for no reason.
+      if (prevIndex === 0) this._renderFixDayOvPanel();
       this._showView('analytics');
       this._animateViewEnter(this._viewAnalytics, 'enter-fwd');
       this._restoreTabScroll(index);
     };
     this._modal.addEventListener('modal-tab-change', this._onModalTabChange);
+
+    // ── Analytics footer: Fix-a-day ──────────────────────────────────────
+    // The same control the edit view offers (#fixday-chip above), but
+    // living in the analytics footer itself (#fixday-ov-panel, inside
+    // .footer-analytics) rather than in the scrolling page content — see
+    // that CSS rule's own comment for why expanding it only grows the
+    // fixed footer and shrinks .body's scroll area, never the dialog
+    // itself, and needs no scroll-into-view at all since nothing about it
+    // ever goes off-screen. One shared expand state across every analytics
+    // page (not per-page) — see _renderFixDayOvPanel.
+    this._onFixDayOvChipClick = () => {
+      if (this._fixDayOvExpanded) this._captureFixDayScroll(this._fixDayOvChips);
+      this._fixDayOvExpanded = !this._fixDayOvExpanded;
+      // _renderFixDayOvPanel rebuilds the chip strip when expanding (for an
+      // entry-type goal) and lands it on the remembered scroll position —
+      // see _renderDayChipsInto's own note.
+      this._renderFixDayOvPanel();
+    };
+    this._fixDayOvChip.addEventListener('click', this._onFixDayOvChipClick);
+
+    // Shared with the edit view's own chip strip — see _onFixDayChipClick
+    // above for the handler both of these wire up to.
+    this._onFixDayOvChipTap = e => this._onDayChipClick(this._fixDayOvChips, e);
+    this._fixDayOvChips.addEventListener('click', this._onFixDayOvChipTap);
+
+    this._onFixPctOvDate = () => this._renderFixPctInto(this._fixPctOvEls);
+    this._onFixPctOvCommit = () => this._commitFixPctInto(this._fixPctOvEls);
+    this._onFixPctOvClear = () => this._clearFixPctAt(this._fixPctOvEls);
+    this._fixPctOvDate.addEventListener('change', this._onFixPctOvDate);
+    this._fixPctOvValue.addEventListener('change', this._onFixPctOvCommit);
+    this._fixPctOvClear.addEventListener('click', this._onFixPctOvClear);
     this._onAnalyticsEditBtn = () => {
       this._modal.activeTab = 0;
       this._showView('main');
@@ -1927,69 +2047,37 @@ class GoalDialog extends AppElement {
     // reveal below).
 
     this._onFixDayToggleClick = () => {
+      if (this._fixDayExpanded) this._captureFixDayScroll(this._fixDayChips);
       this._fixDayExpanded = !this._fixDayExpanded;
+      // _renderFixDayToggle rebuilds the chip strip when expanding (for an
+      // entry-type goal) and lands it on the remembered scroll position —
+      // see _renderDayChipsInto's own note on why that happens there and
+      // not here.
       this._renderFixDayToggle();
-      // Land on today, not the oldest day, each time it opens — the strip
-      // can run back up to 4 months, and the days worth fixing are almost
-      // always recent ones.
-      if (this._fixDayExpanded) this._fixDayChips.scrollLeft = this._fixDayChips.scrollWidth;
+      if (!this._fixDayExpanded) return;
+      // The revealed strip can end up below the fold, especially with an
+      // on-screen keyboard open (shrinking the dialog's visible height) —
+      // unlike the due-date/notes fields, this toggle never scrolled the
+      // modal body to show what it just revealed. Reuses
+      // _scrollWithinModalBody rather than _flashField: the ring highlight
+      // reads oddly on a chip strip whose own chips already show state, but
+      // the scroll genuinely matters here, same as every other field reveal.
+      this._scrollWithinModalBody(this._fixDayInline);
     };
     this._fixDayToggle.addEventListener('click', this._onFixDayToggleClick);
 
-    this._onFixDayChipClick = e => {
-      const chip = e.target.closest('.day-chip');
-      if (!chip || !this._goal) return;
-      const iso = chip.dataset.iso;
-      // Ground truth (does an entry exist) lives in data-logged, not
-      // aria-pressed — for Avoid the two are inverted (see _renderFixDayChips),
-      // so aria-pressed alone can't tell us which way to toggle.
-      const wasLogged = chip.dataset.logged === 'true';
-      const nowLogged = !wasLogged;
-      this.dispatchEvent(new CustomEvent('goal-entry-toggle', {
-        bubbles: true, composed: true, detail: { goal: this._goal, iso },
-      }));
-      // Reflect immediately — the store round-trip updates `goal` on the next
-      // property set, but the toggle should feel instant under a tap.
-      const entries = this._goal.tracking.entries;
-      this._goal = {
-        ...this._goal,
-        tracking: {
-          ...this._goal.tracking,
-          entries: wasLogged ? entries.filter(d => d !== iso) : [...entries, iso].sort(),
-        },
-      };
-      chip.dataset.logged = String(nowLogged);
-      chip.setAttribute('aria-pressed', String(isDecreasing(this._goal) ? !nowLogged : nowLogged));
-      this._renderTrackingSummary();
-    };
+    // Ground truth (does an entry exist) lives in data-logged, not
+    // aria-pressed — for Avoid the two are inverted (see _renderDayChipsInto),
+    // so aria-pressed alone can't tell us which way to toggle. Shared by the
+    // edit view's own strip and the analytics footer's (see _onFixDayOvChipTap
+    // below) — the only thing that differs between them is what runs
+    // afterward, decided here by which chips container fired the event.
+    this._onFixDayChipClick = e => this._onDayChipClick(this._fixDayChips, e);
     this._fixDayChips.addEventListener('click', this._onFixDayChipClick);
 
-    this._onFixPctDate = () => this._renderFixPct();
-    this._onFixPctCommit = () => {
-      if (!this._goal) return;
-      const iso = this._fixPctDate.value;
-      const raw = this._fixPctValue.value.trim();
-      if (!iso || raw === '') return;
-      const pct = Math.max(0, Math.min(100, Math.round(Number(raw))));
-      if (!Number.isFinite(pct)) return;
-      this.dispatchEvent(new CustomEvent('goal-percent-set', {
-        bubbles: true, composed: true, detail: { goal: this._goal, iso, percent: pct },
-      }));
-      this._goal = setPercent(this._goal, pct, iso);
-      this._renderFixPct();
-      this._renderTrackingSummary();
-    };
-    this._onFixPctClear = () => {
-      if (!this._goal) return;
-      const iso = this._fixPctDate.value;
-      if (!iso) return;
-      this.dispatchEvent(new CustomEvent('goal-percent-clear', {
-        bubbles: true, composed: true, detail: { goal: this._goal, iso },
-      }));
-      this._goal = clearPercentAt(this._goal, iso);
-      this._renderFixPct();
-      this._renderTrackingSummary();
-    };
+    this._onFixPctDate = () => this._renderFixPctInto(this._fixPctEls);
+    this._onFixPctCommit = () => this._commitFixPctInto(this._fixPctEls);
+    this._onFixPctClear = () => this._clearFixPctAt(this._fixPctEls);
     this._fixPctDate.addEventListener('change', this._onFixPctDate);
     this._fixPctValue.addEventListener('change', this._onFixPctCommit);
     this._fixPctClear.addEventListener('click', this._onFixPctClear);
@@ -2269,6 +2357,11 @@ class GoalDialog extends AppElement {
     this._closeBtn?.removeEventListener('click', this._onClose);
     this._modal?.removeEventListener('modal-close', this._onModalClose);
     this._modal?.removeEventListener('modal-tab-change', this._onModalTabChange);
+    this._fixDayOvChip?.removeEventListener('click', this._onFixDayOvChipClick);
+    this._fixDayOvChips?.removeEventListener('click', this._onFixDayOvChipTap);
+    this._fixPctOvDate?.removeEventListener('change', this._onFixPctOvDate);
+    this._fixPctOvValue?.removeEventListener('change', this._onFixPctOvCommit);
+    this._fixPctOvClear?.removeEventListener('click', this._onFixPctOvClear);
     this.shadowRoot.querySelector('#analytics-edit-btn')?.removeEventListener('click', this._onAnalyticsEditBtn);
     this.shadowRoot.querySelector('#analytics-close')?.removeEventListener('click', this._onClose);
     (window.visualViewport ?? window).removeEventListener('resize', this._onResize);
@@ -2700,8 +2793,8 @@ class GoalDialog extends AppElement {
     this._fixPctRow.hidden = !isPct;
     this._fixPctHint.hidden = !isPct;
     if (!this._fixDayExpanded) return;
-    if (isPct) this._renderFixPct();
-    else this._renderFixDayChips();
+    if (isPct) this._renderFixPctInto(this._fixPctEls);
+    else this._renderDayChipsInto(this._fixDayChips);
   }
 
   // Persists a type or target edit for an existing goal immediately (unlike
@@ -2986,7 +3079,7 @@ class GoalDialog extends AppElement {
   // direction (see CLAUDE.md Sharing-style "one control, two jobs"
   // precedent). A month-label divider is inserted wherever the strip crosses
   // into a new calendar month — plain landmarks, not chips. See
-  // _renderFixDayChips itself for why the span is year-bounded rather than
+  // _renderDayChipsInto itself for why the span is year-bounded rather than
   // the per-type trailing window it used to be.
   // Percentage fix-a-day. The date box defaults to today; the value box shows
   // whatever applies on that date — the snapshot recorded that day if there is
@@ -2995,98 +3088,44 @@ class GoalDialog extends AppElement {
   // never disagree). The hint says which of the two you are looking at, since
   // the field itself looks identical either way and otherwise people would
   // think they had already logged days they hadn't. Clear is offered only for a
-  // day that genuinely has its own record.
-  _renderFixPct() {
+  // day that genuinely has its own record. Shared by the edit view's own row
+  // and the analytics footer's copy — `els` is whichever of
+  // this._fixPctEls/this._fixPctOvEls the caller owns (see those getters).
+  _renderFixPctInto(els) {
     if (!this._goal) return;
-    const iso = this._fixPctDate.value || todayISO();
-    if (!this._fixPctDate.value) this._fixPctDate.value = iso;
+    const iso = els.dateEl.value || todayISO();
+    if (!els.dateEl.value) els.dateEl.value = iso;
     // The first snapshot anchors the expected-pace ramp for the whole year.
     // Bounded to 1 January, the same span the day-chip strip now uses.
-    this._fixPctDate.min = `${iso.slice(0, 4)}-01-01`;
-    this._fixPctDate.max = todayISO();
+    els.dateEl.min = `${iso.slice(0, 4)}-01-01`;
+    els.dateEl.max = todayISO();
 
-    const history = percentHistory(this._goal);
-    const own = history.find(h => h.date === iso);
-    const shown = own ? own.value : (historyValueAt(history, iso) ?? 0);
-    this._fixPctValue.value = String(shown);
-    this._fixPctClear.hidden = !own;
+    const { value, isOwn, priorDate } = fixPctStateFor(this._goal, iso);
+    els.valueEl.value = String(value);
+    els.clearEl.hidden = !isOwn;
 
-    if (own) {
-      this._fixPctHint.textContent = t('goal-dialog.fixpct-recorded');
-    } else {
-      const prior = [...history].reverse().find(h => h.date < iso);
-      this._fixPctHint.textContent = prior
-        ? t('goal-dialog.fixpct-carried', { date: formatShortDate(prior.date) })
+    els.hintEl.textContent = isOwn
+      ? t('goal-dialog.fixpct-recorded')
+      : priorDate
+        ? t('goal-dialog.fixpct-carried', { date: formatShortDate(priorDate) })
         : t('goal-dialog.fixpct-none');
-    }
   }
 
-  _renderFixDayChips() {
+  // The strip spans the goal's own year: 1 January through today, growing
+  // across the year until it covers all of it on 31 December. A past year
+  // shows its full twelve months. See buildFixDayChipNodes (app/utils/
+  // fix-day.js) for why this replaced a per-type trailing window, and the
+  // accepted trade-off that follows from it. Shared by the edit view's own
+  // strip (#fixday-chips) and the analytics footer's (#fixday-ov-chips) —
+  // both show the identical span off the identical goal, so one render
+  // path keeps them from ever drifting apart. Every rebuild re-lands on
+  // the remembered scroll position (see _applyFixDayScroll) — not just the
+  // toggle-open path — so a type change while the strip is already open
+  // doesn't silently snap it back to the left edge.
+  _renderDayChipsInto(chips) {
     if (!this._goal) return;
-    const type = this._goal.tracking.type;
-    const decreasing = isDecreasing(this._goal);
-    const entries = new Set(this._goal.tracking?.entries ?? []);
-    const today = todayISO();
-    const [ty, tm, td] = today.split('-').map(Number);
-    const dows = [t('goal-dialog.dow-sun'), t('goal-dialog.dow-mon'), t('goal-dialog.dow-tue'), t('goal-dialog.dow-wed'), t('goal-dialog.dow-thu'), t('goal-dialog.dow-fri'), t('goal-dialog.dow-sat')];
-    // The strip spans the goal's own year: 1 January through today, growing
-    // across the year until it covers all of it on 31 December. A past year
-    // shows its full twelve months.
-    //
-    // This replaces a per-type trailing window (FIX_DAY_SPAN: 42 days for
-    // weekly, 180 for monthly). That window was sized to "how far back a
-    // backfilled entry can still move the score", but it could reach into
-    // the PREVIOUS year — and a goal lives inside one year, so an entry
-    // dated before 1 January belongs to no goal that can show it. For a day
-    // count, whose percentage is a flat count from the first entry, one
-    // stray December day silently became the start of the run and dragged
-    // the whole pace line with it.
-    //
-    // Known trade-off, accepted: for weekly/monthly/Avoid a day older than
-    // their rolling window still won't move the displayed percentage. It is
-    // not pointless though — the Activity calendar, histogram and weekday
-    // grid all plot the full year, so correcting an old day fixes the
-    // history even when the score doesn't budge.
-    const year = Number(this._fromYear);
-    const yearStart = new Date(year, 0, 1);
-    const yearEnd = new Date(year, 11, 31);
-    const todayDate = new Date(ty, tm - 1, td);
-    const end = todayDate > yearEnd ? yearEnd : todayDate < yearStart ? yearStart : todayDate;
-    const span = Math.round((end - yearStart) / 86400000) + 1;
-    const [ey, em, ed] = [end.getFullYear(), end.getMonth(), end.getDate()];
-    const nodes = [];
-    let lastMonth = null;
-    for (let i = span - 1; i >= 0; i--) {
-      const d = new Date(ey, em, ed - i);
-      if (d.getMonth() !== lastMonth) {
-        lastMonth = d.getMonth();
-        const divider = document.createElement('span');
-        divider.className = 'day-divider';
-        divider.setAttribute('aria-hidden', 'true');
-        divider.textContent = t(`goal-dialog.month-${MONTH_KEYS[lastMonth]}`);
-        nodes.push(divider);
-      }
-      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      const logged = entries.has(iso);
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'day-chip';
-      chip.dataset.iso = iso;
-      chip.dataset.logged = String(logged);
-      // Avoid inverts the pressed/highlighted convention every other type
-      // uses: an entry there means a slip — the bad outcome — so the
-      // default (no entry, clean) state reads as positive/pressed, and
-      // logging a slip clears the highlight instead of adding one.
-      // Mirrors the septagon strip's own convention (clean = filled,
-      // slipped = knocked-out empty) rather than the generic "pressed =
-      // has an entry" idiom weekly/monthly's chips use.
-      chip.setAttribute('aria-pressed', String(decreasing ? !logged : logged));
-      const loggedWord = t(decreasing ? 'goal-dialog.fixday-slipped' : 'goal-dialog.fixday-logged');
-      chip.setAttribute('aria-label', `${dows[d.getDay()]} ${d.getDate()}${logged ? `, ${loggedWord}` : ''}`);
-      chip.innerHTML = `<span class="dow" aria-hidden="true">${dows[d.getDay()]}</span><span class="num" aria-hidden="true">${d.getDate()}</span>`;
-      nodes.push(chip);
-    }
-    this._fixDayChips.replaceChildren(...nodes);
+    chips.replaceChildren(...buildFixDayChipNodes(this._goal, this._fromYear));
+    this._applyFixDayScroll(chips);
   }
 
   _showDueDateField(show) {
@@ -3133,6 +3172,138 @@ class GoalDialog extends AppElement {
     const targetScrollTop = Math.max(0, elCenterInBody - body.clientHeight / 2);
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     body.scrollTo({ top: targetScrollTop, behavior: reduced ? 'auto' : 'smooth' });
+  }
+
+  // Where the day-chip strip is scrolled to, shared between the edit
+  // view's own strip (#fixday-chips) and the analytics footer's
+  // (#fixday-ov-chips) — both show the identical span (1 Jan through
+  // today, same chip size), so a fraction of max-scroll transfers exactly
+  // between them regardless of which one built it. First reveal this
+  // dialog session (null) lands on today; every later reveal — a toggle
+  // reopen, or switching to the *other* view's strip — keeps wherever the
+  // user last left it, in either view.
+  _captureFixDayScroll(chips) {
+    if (!chips) return;
+    const max = chips.scrollWidth - chips.clientWidth;
+    this._fixDayScrollFrac = max > 0 ? chips.scrollLeft / max : 0;
+  }
+
+  // Synchronous, matching the original toggle-open behaviour this replaced
+  // (`chips.scrollLeft = chips.scrollWidth` right after replaceChildren) —
+  // unlike goal-analytics.js's innerHTML-string rendering (where
+  // _schedulePostRenderSync's own comment documents a real pre-layout
+  // scrollWidth hazard), replaceChildren with already-constructed chip
+  // nodes measures correctly immediately, with no frame to wait out.
+  _applyFixDayScroll(chips) {
+    if (!chips) return;
+    const max = chips.scrollWidth - chips.clientWidth;
+    chips.scrollLeft = this._fixDayScrollFrac == null ? max : this._fixDayScrollFrac * max;
+  }
+
+  // Analytics' own Fix-a-day panel — mirrors _renderFixDayToggle above
+  // almost exactly, but simpler: analytics only ever shows a saved goal
+  // with a committed type, so there's no _draftType/_isNew to account
+  // for, and the same panel applies on every analytics page (Overview/
+  // Score/Activity/Streaks share one footer, one expand state), not just
+  // whichever page happens to be current. Called whenever a goal's type
+  // could have changed since the panel was last synced: on open() and on
+  // every transition into analytics (modal-dialog's activeTab setter
+  // deliberately never emits modal-tab-change for the programmatic path —
+  // see open()'s own comment — and the type can change while the user was
+  // last in Edit, so this re-checks on every re-entry into analytics
+  // rather than only once).
+  _renderFixDayOvPanel() {
+    const type = this._goal?.tracking?.type;
+    const isPct = type === 'percentage';
+    const canFixDay = isEntryType(type) || isPct;
+    if (!canFixDay && this._fixDayOvExpanded) this._fixDayOvExpanded = false;
+    this._fixDayOvChip.hidden = !canFixDay;
+    this._fixDayOvChip.setAttribute('aria-pressed', String(this._fixDayOvExpanded));
+    this._fixDayOvPanel.hidden = !this._fixDayOvExpanded;
+    this._fixDayOvChips.hidden = isPct;
+    this._fixPctOvRow.hidden = !isPct;
+    this._fixPctOvHint.hidden = !isPct;
+    if (!this._fixDayOvExpanded) return;
+    if (isPct) this._renderFixPctInto(this._fixPctOvEls);
+    else this._renderDayChipsInto(this._fixDayOvChips);
+  }
+
+  // Pushes a fix-a-day edit's effect to wherever analytics is currently
+  // looking — the hero number, Progress chart, Consistency bars etc. all
+  // derive from this._goal, which was already reassigned by the caller.
+  // goal-analytics' own `goal` setter is reference-guarded and re-renders
+  // on a genuinely new reference, exactly like a tab switch already
+  // triggers — this is that same, already-proven path, just also firing
+  // while staying on the same tab.
+  _refreshAnalyticsAfterFixDay() {
+    this._analyticsEl.goal = this._goal;
+  }
+
+  // Tapping a day-chip, shared by the edit view's own strip and the
+  // analytics footer's — `chips` is whichever container dispatched the
+  // click, and is also how the two afterward paths tell themselves apart:
+  // the edit view updates its own tracking-summary line (the goal isn't
+  // shown anywhere else while editing), the analytics footer instead
+  // refreshes the live analytics page (see _refreshAnalyticsAfterFixDay —
+  // there is no summary line to update there).
+  _onDayChipClick(chips, e) {
+    const chip = e.target.closest('.day-chip');
+    if (!chip || !this._goal) return;
+    const iso = chip.dataset.iso;
+    // Ground truth (does an entry exist) lives in data-logged, not
+    // aria-pressed — for Avoid the two are inverted (see _renderDayChipsInto),
+    // so aria-pressed alone can't tell us which way to toggle.
+    const wasLogged = chip.dataset.logged === 'true';
+    const nowLogged = !wasLogged;
+    this.dispatchEvent(new CustomEvent('goal-entry-toggle', {
+      bubbles: true, composed: true, detail: { goal: this._goal, iso },
+    }));
+    // Reflect immediately — the store round-trip updates `goal` on the next
+    // property set, but the toggle should feel instant under a tap.
+    const entries = this._goal.tracking.entries ?? [];
+    this._goal = {
+      ...this._goal,
+      tracking: {
+        ...this._goal.tracking,
+        entries: wasLogged ? entries.filter(d => d !== iso) : [...entries, iso].sort(),
+      },
+    };
+    chip.dataset.logged = String(nowLogged);
+    chip.setAttribute('aria-pressed', String(isDecreasing(this._goal) ? !nowLogged : nowLogged));
+    if (chips === this._fixDayChips) this._renderTrackingSummary();
+    else this._refreshAnalyticsAfterFixDay();
+  }
+
+  // Committing/clearing a percentage snapshot, shared the same way
+  // _onDayChipClick is — `els` (this._fixPctEls or this._fixPctOvEls)
+  // doubles as the signal for which afterward path applies.
+  _commitFixPctInto(els) {
+    if (!this._goal) return;
+    const iso = els.dateEl.value;
+    const raw = els.valueEl.value.trim();
+    if (!iso || raw === '') return;
+    const pct = Math.max(0, Math.min(100, Math.round(Number(raw))));
+    if (!Number.isFinite(pct)) return;
+    this.dispatchEvent(new CustomEvent('goal-percent-set', {
+      bubbles: true, composed: true, detail: { goal: this._goal, iso, percent: pct },
+    }));
+    this._goal = setPercent(this._goal, pct, iso);
+    this._renderFixPctInto(els);
+    if (els === this._fixPctEls) this._renderTrackingSummary();
+    else this._refreshAnalyticsAfterFixDay();
+  }
+
+  _clearFixPctAt(els) {
+    if (!this._goal) return;
+    const iso = els.dateEl.value;
+    if (!iso) return;
+    this.dispatchEvent(new CustomEvent('goal-percent-clear', {
+      bubbles: true, composed: true, detail: { goal: this._goal, iso },
+    }));
+    this._goal = clearPercentAt(this._goal, iso);
+    this._renderFixPctInto(els);
+    if (els === this._fixPctEls) this._renderTrackingSummary();
+    else this._refreshAnalyticsAfterFixDay();
   }
 
   // Per-tab scroll memory, for the span of one open dialog only — see

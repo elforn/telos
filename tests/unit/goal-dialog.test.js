@@ -2929,6 +2929,189 @@ describe('goal-dialog — Fix a day for percentage goals', () => {
   });
 });
 
+describe('goal-dialog — Fix a day in the analytics footer', () => {
+  function enterAnalytics(el) {
+    el._modal.dispatchEvent(new CustomEvent('modal-tab-change', { detail: { index: 1 } }));
+  }
+  function expandFixDayOv(el) {
+    el.shadowRoot.querySelector('#fixday-ov-chip').click();
+  }
+
+  it('the toggle is hidden on a countdown goal\'s Overview — nothing backfillable for that type', () => {
+    const el = mount();
+    el.open({ id: 'g1', title: 'Wedding', dueDate: '2026-12-31', tracking: { type: 'countdown', startDate: '2026-01-01' } });
+    enterAnalytics(el);
+    expect(el.shadowRoot.querySelector('#fixday-ov-chip').hidden).toBe(true);
+  });
+
+  it('the toggle is visible (collapsed) for an existing frequency goal\'s Overview', () => {
+    const el = mount();
+    el.open({ id: 'g1', title: 'Run', tracking: { type: 'weekly', target: 3, entries: [] } });
+    expect(el.shadowRoot.querySelector('#fixday-ov-chip').hidden).toBe(false); // opens straight onto Overview
+    expect(el.shadowRoot.querySelector('#fixday-ov-panel').hidden).toBe(true);
+  });
+
+  it('tapping the toggle reveals the day-chip strip, matching the edit view\'s own span', () => {
+    const el = mount();
+    el.open({ id: 'g1', title: 'Run', tracking: { type: 'weekly', target: 3, entries: [] } });
+    expandFixDayOv(el);
+    expect(el.shadowRoot.querySelector('#fixday-ov-panel').hidden).toBe(false);
+    expect(el.shadowRoot.querySelector('#fixday-ov-chip').getAttribute('aria-pressed')).toBe('true');
+    expect(el.shadowRoot.querySelector('#fixday-ov-chips').hidden).toBe(false);
+    expect(el.shadowRoot.querySelector('#fixpct-ov-row').hidden).toBe(true);
+    expect(el.shadowRoot.querySelectorAll('#fixday-ov-chips .day-chip').length).toBeGreaterThan(0);
+  });
+
+  it('for a percentage goal, reveals the date/value row instead of chips', () => {
+    const el = mount();
+    el.open({ id: 'g1', title: 'Ship it', tracking: { type: 'percentage', value: 40 } });
+    expandFixDayOv(el);
+    expect(el.shadowRoot.querySelector('#fixpct-ov-row').hidden).toBe(false);
+    expect(el.shadowRoot.querySelector('#fixday-ov-chips').hidden).toBe(true);
+  });
+
+  it('is a real toggle — tapping again collapses it, aria-pressed flips both ways', () => {
+    const el = mount();
+    el.open({ id: 'g1', title: 'Run', tracking: { type: 'weekly', target: 3, entries: [] } });
+    const toggle = el.shadowRoot.querySelector('#fixday-ov-chip');
+    expandFixDayOv(el);
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expandFixDayOv(el);
+    expect(el.shadowRoot.querySelector('#fixday-ov-panel').hidden).toBe(true);
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('stays available across every analytics page, with one shared expand state', () => {
+    const el = mount();
+    el.open({ id: 'g1', title: 'Run daily', tracking: { type: 'weekly', target: 7, entries: [] } });
+    expandFixDayOv(el);
+    // Switch to Score, then Streaks — the panel and the toggle's pressed
+    // state must survive, since this is shared footer chrome, not
+    // per-page content.
+    el._modal.dispatchEvent(new CustomEvent('modal-tab-change', { detail: { index: 2 } }));
+    expect(el.shadowRoot.querySelector('#fixday-ov-chip').hidden).toBe(false);
+    expect(el.shadowRoot.querySelector('#fixday-ov-panel').hidden).toBe(false);
+    el._modal.dispatchEvent(new CustomEvent('modal-tab-change', { detail: { index: 4 } }));
+    expect(el.shadowRoot.querySelector('#fixday-ov-panel').hidden).toBe(false);
+  });
+
+  it('clicking a chip dispatches goal-entry-toggle and updates this._goal', () => {
+    const el = mount();
+    el.open({ id: 'g1', title: 'Run', tracking: { type: 'weekly', target: 3, entries: [] } });
+    expandFixDayOv(el);
+    const events = [];
+    el.addEventListener('goal-entry-toggle', e => events.push(e));
+    const chip = el.shadowRoot.querySelector('#fixday-ov-chips .day-chip');
+    chip.click();
+    expect(events).toHaveLength(1);
+    expect(events[0].detail.iso).toBe(chip.dataset.iso);
+    expect(el._goal.tracking.entries).toContain(chip.dataset.iso);
+    expect(chip.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('a chip tap immediately refreshes the live analytics page — not just the chip itself', () => {
+    // The whole point of moving fix-a-day into the footer rather than
+    // leaving it inline: a correction should be visible in the stats
+    // without switching tabs away and back.
+    const el = mount();
+    el.open({ id: 'g1', title: 'Run', tracking: { type: 'weekly', target: 3, entries: [] } });
+    expandFixDayOv(el);
+    const chip = el.shadowRoot.querySelector('#fixday-ov-chips .day-chip');
+    chip.click();
+    expect(el.shadowRoot.querySelector('#analytics').goal.tracking.entries).toContain(chip.dataset.iso);
+  });
+
+  it('emits a dated percentage when the value is committed, and refreshes analytics', () => {
+    const el = mount();
+    el.open({ id: 'g1', title: 'Ship it', tracking: { type: 'percentage', value: 0, history: [] } });
+    expandFixDayOv(el);
+    const events = [];
+    el.addEventListener('goal-percent-set', e => events.push(e.detail));
+    el.shadowRoot.querySelector('#fixpct-ov-date').value = '2026-05-10';
+    el.shadowRoot.querySelector('#fixpct-ov-date').dispatchEvent(new Event('change'));
+    el.shadowRoot.querySelector('#fixpct-ov-value').value = '55';
+    el.shadowRoot.querySelector('#fixpct-ov-value').dispatchEvent(new Event('change'));
+    expect(events).toHaveLength(1);
+    expect(events[0].iso).toBe('2026-05-10');
+    expect(events[0].percent).toBe(55);
+    expect(el.shadowRoot.querySelector('#analytics').goal.tracking.history).toContainEqual({ date: '2026-05-10', value: 55 });
+  });
+
+  it('emits a clear for the selected day', () => {
+    const el = mount();
+    el.open({ id: 'g1', title: 'Ship it', tracking: { type: 'percentage', value: 0, history: [{ date: '2026-05-10', value: 45 }] } });
+    expandFixDayOv(el);
+    const events = [];
+    el.addEventListener('goal-percent-clear', e => events.push(e.detail));
+    el.shadowRoot.querySelector('#fixpct-ov-date').value = '2026-05-10';
+    el.shadowRoot.querySelector('#fixpct-ov-date').dispatchEvent(new Event('change'));
+    el.shadowRoot.querySelector('#fixpct-ov-clear').click();
+    expect(events).toHaveLength(1);
+    expect(events[0].iso).toBe('2026-05-10');
+  });
+
+  it('lands scrolled to the end of the strip (today) on this dialog\'s first-ever reveal', () => {
+    const el = mount();
+    el.open({ id: 'g1', title: 'Run', tracking: { type: 'weekly', target: 3, entries: [] } });
+    const chips = el.shadowRoot.querySelector('#fixday-ov-chips');
+    Object.defineProperty(chips, 'scrollWidth', { value: 999, configurable: true });
+    expandFixDayOv(el);
+    expect(chips.scrollLeft).toBe(999);
+  });
+
+  it('a scroll position set in the analytics footer survives collapsing and reopening it', () => {
+    // happy-dom reports 0 for both scrollWidth and clientWidth on a real
+    // layout, which collapses the fraction maths to a no-op — stubbed here
+    // to concrete values so capturing/restoring a mid-strip position is
+    // actually exercised, the same workaround the existing "lands scrolled
+    // to the end" test above already uses for scrollWidth alone.
+    const el = mount();
+    el.open({ id: 'g1', title: 'Run', tracking: { type: 'weekly', target: 3, entries: [] } });
+    const chips = el.shadowRoot.querySelector('#fixday-ov-chips');
+    Object.defineProperty(chips, 'scrollWidth', { value: 1000, configurable: true });
+    Object.defineProperty(chips, 'clientWidth', { value: 200, configurable: true });
+    expandFixDayOv(el);
+    chips.scrollLeft = 400; // simulate the user scrolling back to an older day
+    expandFixDayOv(el); // collapse — captures the fraction (400 / (1000-200) = 0.5)
+    expandFixDayOv(el); // reopen — re-applies it (0.5 * 800 = 400)
+    expect(el.shadowRoot.querySelector('#fixday-ov-chips').scrollLeft).toBe(400);
+  });
+
+  it('a scroll position set in the analytics footer carries over to the edit view\'s own strip, and back', () => {
+    // Both strips show the identical 1 Jan → today span at the identical
+    // chip size, so the remembered fraction transfers exactly between
+    // them — see _captureFixDayScroll/_applyFixDayScroll's own note.
+    // Stubbed to concrete, non-zero dimensions on both containers — see
+    // the test above for why happy-dom's real (always-0) layout can't
+    // exercise this.
+    const el = mount();
+    el.open({ id: 'g1', title: 'Run', tracking: { type: 'weekly', target: 3, entries: [] } });
+    const ovChips = el.shadowRoot.querySelector('#fixday-ov-chips');
+    const editChips = el.shadowRoot.querySelector('#fixday-chips');
+    for (const el2 of [ovChips, editChips]) {
+      Object.defineProperty(el2, 'scrollWidth', { value: 1000, configurable: true });
+      Object.defineProperty(el2, 'clientWidth', { value: 200, configurable: true });
+    }
+    expandFixDayOv(el);
+    ovChips.scrollLeft = 200; // a quarter of the way along (200 / 800)
+    el._modal.dispatchEvent(new CustomEvent('modal-tab-change', { detail: { index: 0 } })); // back to edit
+    el.shadowRoot.querySelector('#fixday-chip').click();
+    expect(el.shadowRoot.querySelector('#fixday-chips').scrollLeft).toBe(200);
+  });
+
+  it('re-syncs on every re-entry into analytics, picking up a type change made while in Edit', () => {
+    const el = mount();
+    el.open({ id: 'g1', title: 'Ship it', tracking: { type: 'percentage', value: 0 } });
+    enterAnalytics(el);
+    expect(el.shadowRoot.querySelector('#fixday-ov-chip').hidden).toBe(false);
+    el._modal.dispatchEvent(new CustomEvent('modal-tab-change', { detail: { index: 0 } }));
+    el.shadowRoot.querySelector('#action-change-type-btn').click();
+    el.shadowRoot.querySelector('.type-pill[data-type="countdown"]').click();
+    enterAnalytics(el);
+    expect(el.shadowRoot.querySelector('#fixday-ov-chip').hidden).toBe(true); // countdown has no entries or snapshots to fix
+  });
+});
+
 // ── Aggregate ("Group") membership ──────────────────────────────────────────
 
 function stubGoalPicker(el) {

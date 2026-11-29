@@ -121,6 +121,16 @@ function toIso(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.
 // export-markdown.js, which deliberately stays English, this is live UI and
 // must follow the locale.
 const MONTH_KEYS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+// Every chart on this element that keeps its own independent horizontal
+// scroll (see _syncScrollable and _schedulePostRenderSync). Querying by id
+// harmlessly returns null for whichever of these don't exist on the
+// current page, so one flat list covers Overview/Score/Activity without
+// needing to know which chart belongs to which page. Mirrors goal-dialog.js's
+// own CHART_SCROLL_IDS, which queries into this element's shadow root from
+// outside for the same ids on a tab switch — kept as a separate literal
+// there rather than an import, since that file reaches in by id already
+// and has no reason to depend on this module's internals.
+const CHART_SCROLL_IDS = ['perf-scroll', 'hist-scroll', 'cal-scroll', 'freq-scroll', 'calc-scroll'];
 function monthAbbr(monthIndex) { return t(`goal-dialog.month-${MONTH_KEYS[monthIndex]}`); }
 // "Dec 31, 2026" — the one full-date spelling this view uses, shared by the
 // countdown type card and the pace callout's own deadline mention so the two
@@ -1070,7 +1080,7 @@ class GoalAnalytics extends AppElement {
   // after this render's own layout pass.
   _schedulePostRenderSync() {
     requestAnimationFrame(() => {
-      ['perf-scroll', 'hist-scroll', 'cal-scroll', 'freq-scroll', 'calc-scroll'].forEach(id => this._syncScrollable(id));
+      CHART_SCROLL_IDS.forEach(id => this._syncScrollable(id));
       this._syncScorePillWidth();
       this._syncCalendarRowHeight();
     });
