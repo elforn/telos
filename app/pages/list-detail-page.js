@@ -401,8 +401,20 @@ class ListDetailPage extends AppElement {
           align-items: center;
           gap: var(--space-2);
           padding-inline: var(--page-padding);
-          padding-block: var(--space-2);
-          padding-block-end: calc(var(--space-2) + var(--safe-area-bottom, 0px));
+          /* Matches bottom-nav's own cell formula exactly — see that
+             component's :host, --nav-cell-height: calc(var(--row-height) -
+             5px). --row-height is a global token but --nav-cell-height
+             itself is scoped to bottom-nav's own shadow root, so the "- 5px"
+             has to be repeated here rather than shared; if that shave ever
+             changes again, both places need it. Previously this bar sized
+             itself independently off --touch-target (40px) + its own
+             padding, which drifted ~5.5px taller than the nav bar once the
+             nav bar was shaved shorter and this file was never updated to
+             match — the two fixed bars share a bottom edge (both
+             inset-block-end: 0), so that extra height showed as this bar's
+             own top edge sitting visibly above the nav bar's. */
+          min-block-size: calc(var(--row-height) - 5px + var(--safe-area-bottom, 0px));
+          padding-block-end: var(--safe-area-bottom, 0px);
         }
 
         /* Composes with the base rule's translateX(-50%) centering — a bare
