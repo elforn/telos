@@ -112,10 +112,15 @@
   /* ----------------------------------------------------------
      BORDER RADIUS
      ---------------------------------------------------------- */
-  --radius-sm:    6px;
-  --radius-md:    12px;
-  --radius-lg:    20px;
-  --radius-xl:    28px;
+  /* Tightened from 6/12/20/28. At the old scale a small card read as bubbly
+     and competed with the accent for attention. xl moves too, or lg at 14
+     beside xl at 28 becomes a 2x jump where every other step is ~1.75x.
+     Override any of these in your app's own <style> block in index.html —
+     it is developer-owned, so `socle update` never touches it. */
+  --radius-sm:    4px;
+  --radius-md:    8px;
+  --radius-lg:    14px;
+  --radius-xl:    20px;
   --radius-full:  9999px;   /* pills, avatars */
 
   /* ----------------------------------------------------------
