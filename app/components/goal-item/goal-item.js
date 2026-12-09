@@ -1233,15 +1233,20 @@ class GoalItem extends Gestures(AppElement) {
     this._emitProgress();
   }
 
-  _gestureCancel(e) {
-    if (this._gesture?.phase === 'swipe') this._closeReveal();
-    super._gestureCancel(e);
-  }
-
   onSwipeMove(e) {
     trackSwipe(this._bar, swipeOffset(e, {
       revealed: this._revealedDir, deleteWidth: DELETE_WIDTH, colorWidth: COLOR_WIDTH,
     }));
+  }
+
+  // An interrupted pointer sequence (OS takes over mid-drag, no pointerup
+  // ever arrives) would otherwise strand the row mid-transform — socle
+  // 1.8.0's onSwipeCancel. Replaces a `_gestureCancel`/`this._gesture`
+  // override that looked like it handled this but never actually fired:
+  // neither name was ever defined or set by the Gestures mixin, so the row
+  // was never actually put back after an interrupted drag until now.
+  onSwipeCancel() {
+    this._closeReveal();
   }
 
   onSwipe(e) {

@@ -283,6 +283,17 @@ describe('lists-page-item — swipe', () => {
     el._closeReveal();
     expect(el.shadowRoot.querySelector('.row').style.transition).toBe('none');
   });
+
+  // An interrupted pointer sequence (the OS takes over mid-drag) delivers no
+  // pointerup, so onSwipe never fires — onSwipeCancel is the Gestures mixin's
+  // own hook for exactly that case (socle 1.8.0).
+  it('onSwipeCancel snaps a mid-drag row back to rest', () => {
+    const el = mount();
+    el.onSwipeMove({ dx: 20 });
+    expect(el.shadowRoot.querySelector('.row').style.transform).not.toBe('');
+    el.onSwipeCancel();
+    expect(el.shadowRoot.querySelector('.row').style.transform).toBe('');
+  });
 });
 
 // ── Drag handle ───────────────────────────────────────────────────────────────

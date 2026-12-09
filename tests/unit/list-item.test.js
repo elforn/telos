@@ -570,6 +570,28 @@ describe('list-item — swipe', () => {
     el._closeReveal();
     expect(el.shadowRoot.querySelector('.row').style.transition).toBe('none');
   });
+
+  // An interrupted pointer sequence (the OS takes over mid-drag) delivers no
+  // pointerup, so onSwipe never fires — onSwipeCancel is the Gestures mixin's
+  // own hook for exactly that case (socle 1.8.0). Mid-drag here is simulated
+  // the same way onSwipeMove's own tests do: call it directly rather than
+  // simulate a real interrupted pointer sequence, which happy-dom can't fire.
+  it('onSwipeCancel snaps a mid-drag row back to rest', () => {
+    const el = mount();
+    el.onSwipeMove({ dx: -20 });
+    expect(el.shadowRoot.querySelector('.row').style.transform).toBe('translateX(-5px)');
+    el.onSwipeCancel();
+    expect(el.shadowRoot.querySelector('.row').style.transform).toBe('');
+  });
+
+  it('onSwipeCancel clears a committed reveal, same as tapping the row to close it', () => {
+    const el = mount();
+    el.onSwipe({ direction: 'left', distance: 120, velocity: 0 });
+    expect(el._revealedDir).toBe('left');
+    el.onSwipeCancel();
+    expect(el._revealedDir).toBeNull();
+    expect(el.shadowRoot.querySelector('.row').style.transform).toBe('');
+  });
 });
 
 describe('list-item — pointerup fires actions', () => {

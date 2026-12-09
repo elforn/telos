@@ -229,15 +229,20 @@ class ListsPageItem extends Gestures(AppElement) {
     }));
   }
 
-  _gestureCancel(e) {
-    if (this._gesture?.phase === 'swipe') this._closeReveal();
-    super._gestureCancel(e);
-  }
-
   // No delete panel on this row, so deleteWidth stays 0 — a left swipe
   // clamps to a zero offset and the row simply doesn't move.
   onSwipeMove(e) {
     trackSwipe(this._row, swipeOffset(e, { colorWidth: COLOR_WIDTH }));
+  }
+
+  // An interrupted pointer sequence (OS takes over mid-drag, no pointerup
+  // ever arrives) would otherwise strand the row mid-transform — socle
+  // 1.8.0's onSwipeCancel. Replaces a `_gestureCancel`/`this._gesture`
+  // override that looked like it handled this but never actually fired:
+  // neither name was ever defined or set by the Gestures mixin, so the row
+  // was never actually put back after an interrupted drag until now.
+  onSwipeCancel() {
+    this._closeReveal();
   }
 
   onSwipe(e) {

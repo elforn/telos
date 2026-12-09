@@ -578,6 +578,26 @@ describe('goal-item — swipe', () => {
     el._closeReveal();
     expect(el.shadowRoot.querySelector('.bar').style.transition).toBe('none');
   });
+
+  // An interrupted pointer sequence (the OS takes over mid-drag) delivers no
+  // pointerup, so onSwipe never fires — onSwipeCancel is the Gestures mixin's
+  // own hook for exactly that case (socle 1.8.0).
+  it('onSwipeCancel snaps a mid-drag bar back to rest', () => {
+    const el = mount();
+    el.onSwipeMove({ dx: -20 });
+    expect(el.shadowRoot.querySelector('.bar').style.transform).not.toBe('');
+    el.onSwipeCancel();
+    expect(el.shadowRoot.querySelector('.bar').style.transform).toBe('');
+  });
+
+  it('onSwipeCancel clears a committed reveal, same as tapping the row to close it', () => {
+    const el = mount();
+    el.onSwipe({ direction: 'left', distance: 120, velocity: 0 });
+    expect(el._revealedDir).toBe('left');
+    el.onSwipeCancel();
+    expect(el._revealedDir).toBeNull();
+    expect(el.shadowRoot.querySelector('.bar').style.transform).toBe('');
+  });
 });
 
 describe('goal-item — colour', () => {
