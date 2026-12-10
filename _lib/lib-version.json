@@ -10,7 +10,8 @@
     "toast",
     "reorder",
     "filter-state",
-    "notifications"
+    "notifications",
+    "ui"
   ],
   "store": "simple",
   "scaffolded": "2026-06-06"
