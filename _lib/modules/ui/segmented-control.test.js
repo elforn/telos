@@ -130,6 +130,18 @@ describe('segmented-control — contrast-critical styling', () => {
     expect(body).not.toMatch(/color:\s*var\(--color-accent\)/);
   });
 
+  it('the selected segment is marked by a shape as well as a colour', () => {
+    // An app picks its own accent, and across ten plausible brand colours the
+    // raw accent cleared 3:1 against this surface for only six. Colour alone
+    // also strands anyone who does not separate that hue from grey.
+    const all = css();
+    const rule = all.slice(all.indexOf('.seg::after'));
+    const body = rule.slice(0, rule.indexOf('}'));
+    expect(body).toContain('position: absolute');  // must not shift the label
+    expect(body).toContain('var(--color-accent-text)');
+    expect(all).toContain('.seg:has(input:checked)::after { opacity: 1; }');
+  });
+
   it('the track is not a pill', () => {
     const all = css();
     const rule = all.slice(all.indexOf('.track {'));

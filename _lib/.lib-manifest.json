@@ -1,5 +1,5 @@
 {
-  "version": "1.8.0",
+  "version": "1.8.1",
   "files": {
     "_lib/core/app-element.js": "e52b619d63a56c23dbd29e67951795487871b4acc75d9bbce64bbb006d257dba",
     "_lib/core/app-element.test.js": "7bfaf1130b09a4c9a1b27773f5ba766b0ef0599b924740daca98e934d6d05419",
@@ -29,7 +29,7 @@
     "_lib/core/styles/animations.css": "a856adaa32c7ebd04282a253cde38fd539f89dfdbd49dd4867941c8889950098",
     "_lib/core/styles/base.js": "4d114ab4f7d32a47cd1fdc2165657d7d539acedeb17695719e6cc0c89effb6a7",
     "_lib/core/styles/base.test.js": "cc101bfa7a010391ab46a2c3365669d6ca0453c92eaf59fee377ff559de2a371",
-    "_lib/core/styles/tokens.css": "8644c01612ed790958445f58fa2208ca35575d17d1f64eb3eeb1f1b4f69aeefe",
+    "_lib/core/styles/tokens.css": "fd1bea51e8b2eb8a579f0f891d105b5c3d1f7470cb41b4701a5bcc75b4dd8109",
     "_lib/core/sw-manager/sw-manager.js": "0238e17aa3d86c5b7cc8e7982fa3c7a4567fd673de4991438ae3fce546c03d39",
     "_lib/core/sw-manager/sw-manager.test.js": "e8b595ce77d14f5dea7bd34e9ff7174462f4178e88d24565c23e3498a26ce08b",
     "_lib/core/sw-manager/sw-repair.js": "ce05246c96d00b8054ebb46b5a86372683fc4d56e827f3839bd514f4f0f38ab6",
@@ -37,7 +37,7 @@
     "_lib/core/sw.js": "48139dcfbc8844de43e7bad5189b5d65e496184050f300e1a54383fc2dae9f01",
     "_lib/core/sw.test.js": "3813a6e844ca958d01632ae390a7fa2bd6528ecff3d18e620fb9724fe869cd93",
     "_lib/core/test-helpers.js": "6f5e57a08be26456bfce5364d2c3f3377ca7958c386070a30f7a99b0f32ba0f0",
-    "_lib/core/test-setup.js": "e94cdfed08e451006064a6cf7d1feefe7fb67f3af0d38aad7fdd456bfccd0d9f",
+    "_lib/core/test-setup.js": "430ad0d07cb9dce7adce828a12d82b4baf861978e3d0c0caf3a9b60505380fd1",
     "_lib/core/theme/theme.js": "c0331203d01da118664fd3a64ffd2a47bf51c1ab936a54e5543697faa8dcb23e",
     "_lib/core/theme/theme.test.js": "0ac844ff093b6dfd05f09acef99251b67dc6516d4384bb28bbf8aa4d98f2846d",
     "_lib/modules/app-header/app-header.js": "1477fcf42a38d7dacd4650641a72078e63b8f64b81c38373367c7782a8e5f85a",
@@ -71,17 +71,17 @@
     "_lib/modules/toast/toast.test.js": "d306d5f1e5fe39856b032ab72ff1b2d7494b786bca1a9fc98702e0aa3ff080e4",
     "_lib/modules/toast/undo.js": "f53987b0de5cdce7e7f6730450ce759a53b65414952a189f45d5183a285b1d20",
     "_lib/modules/toast/undo.test.js": "126aabb8d1b90ff7f5e3b74b31343ecdf1e65fa9424333641b5e4c8464662004",
-    "utils/build.js": "064c9f7639481bf628d1e6c68a493b3fe911b6fa5c64da552bf8b1fc6a2ab67b",
     "_lib/modules/ui/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "_lib/modules/ui/check-box.js": "a95a8fd895bfd1900cd8b5f6fc607673d2b9db94f53abae64b4cd02701cb651b",
     "_lib/modules/ui/check-box.test.js": "cb9d6f4a783d8d8b44557db61d952949b4ccdf9e46e85a3767de4a5b7e0a5cf5",
     "_lib/modules/ui/radio-option.js": "f03ad2b23e8b7f98fd99a22c069421ae30e105ea1d57eddadb9d7de3cbed2d45",
     "_lib/modules/ui/radio-option.test.js": "e46a0e86ed4dc3e4ee333c224d3887593412115ea466e8e41c27a52d802d063c",
-    "_lib/modules/ui/segmented-control.js": "c048fd29daa51b7f4c601098f6b5aad0b1c297c0471f43bd83080f7ea98e2474",
-    "_lib/modules/ui/segmented-control.test.js": "a97d295d77dc48ae3d68edd701017bc083c4cee220483de4ce736e4f43e23a47",
+    "_lib/modules/ui/segmented-control.js": "bd87e198ac93a5cbe074d58f57f7c276753315f98d2ff64e48b5244b638a7f28",
+    "_lib/modules/ui/segmented-control.test.js": "8936a8ba79b2f32037affd7f9609101d522deb2b9e89bc4ee786a3873cc70cc5",
     "_lib/modules/ui/swipe-row.js": "f15c7210e6787d522061dd3149790216e7f4572c8065af999f623d5a896304d5",
     "_lib/modules/ui/swipe-row.test.js": "fda193dc8e512c41fb93e5d79a6de3c70849c72a6c69be3c2bd9656aecdbea09",
     "_lib/modules/ui/toggle-switch.js": "0c8ccdd8e936be2b054e7fff36742c06860a313b4b2861aee572b521d475ca32",
-    "_lib/modules/ui/toggle-switch.test.js": "ae33e796eb8b48396276aaa30eba0027fa16ded2e31566ec6b47498fb3814342"
+    "_lib/modules/ui/toggle-switch.test.js": "ae33e796eb8b48396276aaa30eba0027fa16ded2e31566ec6b47498fb3814342",
+    "utils/build.js": "064c9f7639481bf628d1e6c68a493b3fe911b6fa5c64da552bf8b1fc6a2ab67b"
   }
 }

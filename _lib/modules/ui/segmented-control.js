@@ -73,17 +73,39 @@ class SegmentedControl extends AppElement {
           cursor: inherit;
         }
 
-        /* The selected segment lifts, and its label takes the accent. In light
-           the lift is what you read; in dark the shadow is invisible against a
-           near-black ground, so the accent carries it alone — which is why the
-           colour is --color-accent-text (4.5:1 for text) and not the accent
-           itself (2.72:1 on white, and would fail). */
+        /* The selected segment lifts, its label takes the accent, and it gets
+           an underbar. In light the lift is what you read; in dark the shadow
+           is invisible against a near-black ground, so the accent carries it.
+           --color-accent-text, not the accent itself: 4.5:1 for text where the
+           accent is 2.72:1 on white. */
         .seg:has(input:checked) {
           background: var(--color-surface);
           box-shadow: var(--shadow-card);
           color: var(--color-accent-text);
           font-weight: var(--font-weight-bold);
         }
+
+        /* Colour alone is not enough. An app sets its own accent, and across
+           ten plausible brand colours the raw accent cleared 3:1 against this
+           surface for only six of them — and someone who does not separate
+           that hue from grey has nothing left. The bar is a shape, so it reads
+           regardless of hue or vision. Absolutely positioned on purpose: it
+           must not take part in the flex layout, or it would push the label
+           off centre. */
+        .seg::after {
+          content: '';
+          position: absolute;
+          inset-block-end: 5px;
+          inset-inline-start: 50%;
+          translate: -50% 0;
+          inline-size: 22px;
+          block-size: 2px;
+          border-radius: var(--radius-full);
+          background: var(--color-accent-text);
+          opacity: 0;
+          transition: opacity var(--duration-fast) var(--ease-out);
+        }
+        .seg:has(input:checked)::after { opacity: 1; }
 
         .seg:has(input:focus-visible) {
           outline: 2px solid var(--color-accent-text);
@@ -94,7 +116,7 @@ class SegmentedControl extends AppElement {
         :host([disabled]) .seg { cursor: not-allowed; }
 
         @media (prefers-reduced-motion: reduce) {
-          .seg { transition: none; }
+          .seg, .seg::after { transition: none; }
         }
       </style>
       <div class="track" part="track"></div>
