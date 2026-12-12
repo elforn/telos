@@ -18,7 +18,7 @@ import { todayISO } from '../../utils/today-iso.js';
 import { swatches } from '../../utils/color-palette.js';
 import { optionRowStyles } from '../../utils/option-row.js';
 import { AGGREGATE_WEIGHT_LIMITS, memberKey, memberWeight, goalsFromEntries, computeAggregate } from '../../utils/aggregate.js';
-import { asOfForGoal } from '../../utils/as-of.js';
+import { asOfForGoal, asOfFor } from '../../utils/as-of.js';
 
 const SECTIONS  = ['capstone', 'milestones', 'wow', 'focus'];
 const SNAPSHOT_KEY = 'telos:snapshot.new-goal';
@@ -2254,6 +2254,37 @@ class GoalDialog extends AppElement {
       }
       const chip = e.target.closest('.reminder-day-chip');
       if (!chip) return;
+      // Move focus onto the chip that was tapped. The shadowRoot-wide
+      // pointerdown preventDefault above (_onButtonPointerDown) stops every
+      // button in this dialog from taking focus, so that tapping one never
+      // dismisses the on-screen keyboard mid-edit — right for the text-editing
+      // helpers it was written for (markdown copy, tag add, colour swatches,
+      // due-date clear), wrong here. The title input is focused the moment
+      // the dialog opens, and with the keyboard up `interactive-widget=
+      // resizes-content` (index.html) shrinks the layout viewport, so the
+      // dialog's own .body scrolls and the title ends up well above the day
+      // chips. Keeping focus on an off-screen text input means the next
+      // relayout — and this handler's own _renderTypeSection() is one, it
+      // retitles the x-chip and toggles the mini-stepper — makes the browser
+      // scroll that input back into view, yanking the dialog up to the title
+      // on every single day tapped. Focusing the chip (already on screen,
+      // preventScroll so this call itself moves nothing) gives the browser a
+      // visible focus target instead. It also blurs the title, which for a
+      // new goal commits it through _onTitleBlur's documented commit-on-blur
+      // path — tapping a day is "tapping another field" in exactly the sense
+      // that comment means.
+      //
+      // _typeExpanded FIRST, and that order is load-bearing. The editor shows
+      // while `_isNew || _typeExpanded`, so the commit that blur triggers
+      // would otherwise collapse the whole block — including the chip just
+      // focused — mid-interaction: hiding an element's ancestor drops its
+      // focus to the body, and re-showing it a line later does not give it
+      // back. Expanding first keeps the row in layout across the commit, and
+      // matches "reveal-once, stays shown for the rest of this dialog visit"
+      // (see _onActionChangeType): someone picking days is plainly still
+      // using the picker and shouldn't have it vanish from under them.
+      this._typeExpanded = true;
+      chip.focus({ preventScroll: true });
       if (chip === this._reminderAnyChip) {
         const turningOn = this._draftReminderDays !== 'any';
         // Only a brand-new goal's target is a genuinely unconfirmed generic
@@ -3110,12 +3141,25 @@ class GoalDialog extends AppElement {
   // this._fixPctEls/this._fixPctOvEls the caller owns (see those getters).
   _renderFixPctInto(els) {
     if (!this._goal) return;
-    const iso = els.dateEl.value || todayISO();
+    // Bounded to the GOAL'S year, not to whatever year today happens to be
+    // in — the same span the day-chip strip has always used (see
+    // buildFixDayChipNodes). Reading these off todayISO() meant a goal filed
+    // under a past year offered only the *current* year: the field opened on
+    // today's date with min/max of this January and today, so there was no
+    // reachable date anywhere inside the year the goal actually belonged to,
+    // and the one snapshot a user could record landed outside it. The
+    // ceiling is the as-of date (see app/utils/as-of.js) — today for a
+    // running year, 31 December for a closed one — so a past year offers all
+    // of itself and no year ever offers the future.
+    const year = this._fromYear ?? String(this.currentYear);
+    const max = asOfFor(year, 'percentage');
+    // A year that hasn't started yet has no in-year date on or before today;
+    // clamp so the range can't come out inverted/unsatisfiable.
+    const min = `${year}-01-01` > max ? max : `${year}-01-01`;
+    const iso = els.dateEl.value || max;
     if (!els.dateEl.value) els.dateEl.value = iso;
-    // The first snapshot anchors the expected-pace ramp for the whole year.
-    // Bounded to 1 January, the same span the day-chip strip now uses.
-    els.dateEl.min = `${iso.slice(0, 4)}-01-01`;
-    els.dateEl.max = todayISO();
+    els.dateEl.min = min;
+    els.dateEl.max = max;
 
     const { value, isOwn, priorDate } = fixPctStateFor(this._goal, iso);
     els.valueEl.value = String(value);

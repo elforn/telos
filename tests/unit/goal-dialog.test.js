@@ -2,6 +2,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import '../../app/strings.js';
 import '../../app/components/goal-dialog/goal-dialog.js';
+import { todayISO } from '../../app/utils/today-iso.js';
 
 HTMLElement.prototype.setPointerCapture    = () => {};
 HTMLElement.prototype.releasePointerCapture = () => {};
@@ -3620,5 +3621,93 @@ describe('goal-dialog — move view: clear-progress switch', () => {
     el.addEventListener('goal-move', e => events.push(e.detail));
     el.shadowRoot.querySelector('#move-btn').click();
     expect(events[0]).toMatchObject({ copy: false, resetProgress: true });
+  });
+});
+
+// ── Fix-a-day is bounded by the GOAL'S year, not today's ──────────────────
+// The chip strip has always been year-bounded (buildFixDayChipNodes); the
+// percentage variant read its bounds off todayISO() instead, so a goal filed
+// under a past year offered only the current year — no reachable date
+// anywhere inside the year the goal actually belonged to.
+describe('goal-dialog — percentage Fix-a-day spans the goal\'s own year', () => {
+  const pctGoal = { id: 'p1', title: 'Ship it', tags: [], tracking: { type: 'percentage', value: 40 } };
+  const dateEl = el => el.shadowRoot.querySelector('#fixpct-date');
+  const openFixDay = (el, year) => {
+    el.currentYear = year;
+    el.open(pctGoal, { year: String(year), section: 'capstone' });
+    el.shadowRoot.querySelector('#fixday-chip').click();
+  };
+
+  it('a past year offers all of that year and nothing after it', () => {
+    const el = mount();
+    openFixDay(el, 2025);
+    expect(dateEl(el).min).toBe('2025-01-01');
+    expect(dateEl(el).max).toBe('2025-12-31');
+    expect(dateEl(el).value).toBe('2025-12-31');
+  });
+
+  it('the running year still stops at today, never offering a future date', () => {
+    const el = mount();
+    const thisYear = new Date().getFullYear();
+    openFixDay(el, thisYear);
+    expect(dateEl(el).min).toBe(`${thisYear}-01-01`);
+    expect(dateEl(el).max).toBe(todayISO());
+    expect(dateEl(el).value).toBe(todayISO());
+  });
+
+  it('a year that has not started yet cannot produce an inverted range', () => {
+    const el = mount();
+    openFixDay(el, new Date().getFullYear() + 1);
+    expect(dateEl(el).min <= dateEl(el).max).toBe(true);
+  });
+});
+
+// ── Tapping a weekday chip keeps focus in the chip row ────────────────────
+// The dialog focuses its title input on open and a shadowRoot-wide
+// pointerdown preventDefault stops buttons taking focus, so focus used to
+// stay on the title while the user tapped days further down the dialog. With
+// the on-screen keyboard shrinking the layout viewport, that input is
+// off-screen, and every relayout scrolled it back into view — yanking the
+// dialog up to the title on each day tapped.
+describe('goal-dialog — weekday chip focus', () => {
+  const tapDay = (el, day) => {
+    const chip = el.shadowRoot.querySelector(`.reminder-day-chip[data-day="${day}"]`);
+    chip.click();
+    return chip;
+  };
+
+  it('moves focus onto the tapped chip, off the title input', () => {
+    const el = mount();
+    el.open(null);
+    el.shadowRoot.querySelector('.type-pill[data-type="weekly"]').click();
+    el.shadowRoot.querySelector('#input').focus();
+    const chip = tapDay(el, 'mon');
+    expect(el.shadowRoot.activeElement).toBe(chip);
+  });
+
+  it('keeps the day row visible across the commit that blurring the title triggers', () => {
+    // The commit flips _isNew false, and the type editor shows while
+    // `_isNew || _typeExpanded` — so without expanding first, the row (and
+    // the chip just focused) would be hidden mid-interaction.
+    const el = mount();
+    el.open(null);
+    el.shadowRoot.querySelector('.type-pill[data-type="weekly"]').click();
+    const input = el.shadowRoot.querySelector('#input');
+    input.value = 'Run';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.focus();
+
+    const chip = tapDay(el, 'tue');
+    expect(el.shadowRoot.querySelector('#reminder-days-block').hidden).toBe(false);
+    expect(chip.getAttribute('aria-pressed')).toBe('true');
+    expect(el.shadowRoot.activeElement).toBe(chip);
+
+    // and a second day still registers. Asserted on the draft the component
+    // owns: in isolation nothing plays home-page's part of handing the
+    // created goal back, so this._goal stays null here — the stored-goal
+    // round trip is covered by tests/e2e/frequency-goals.spec.js instead.
+    const chip2 = tapDay(el, 'thu');
+    expect(chip2.getAttribute('aria-pressed')).toBe('true');
+    expect(el._draftReminderDays).toEqual(['tue', 'thu']);
   });
 });
