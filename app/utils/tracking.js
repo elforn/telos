@@ -287,10 +287,20 @@ export function countdownDaysRemaining(goal, todayIso = todayISO()) {
 // weighting, no period. Every other entry-based type answers "how are you
 // doing lately"; this one answers "how far through are you", and an entry
 // from January counts exactly as much as today's.
-export function dayCountValue(goal) {
+//
+// `todayIso` is the one date it reads, and only as a ceiling: entries dated
+// after it don't count yet. Without it this type is the one scorer that
+// can't be frozen at all — having no window, it doesn't decay once a year
+// lapses (good), but it also keeps climbing if days are logged into the
+// following year against it (not good). Since every other type's as-of
+// clamp arrives through this same parameter, honouring it here is what lets
+// a caller freeze a whole year uniformly without special-casing day count
+// (see app/utils/as-of.js).
+export function dayCountValue(goal, todayIso = todayISO()) {
   const { entries = [], target } = goal?.tracking ?? {};
   if (!target) return 0; // not configured yet — no total to divide by
-  return Math.min(100, Math.round((entries.length / target) * 100));
+  const counted = entries.filter(e => e <= todayIso).length;
+  return Math.min(100, Math.round((counted / target) * 100));
 }
 
 export function percentValue(goal, todayIso = todayISO()) {
@@ -298,7 +308,7 @@ export function percentValue(goal, todayIso = todayISO()) {
   if (!tr) return 0;
   if (tr.type === 'percentage') return tr.value ?? 0;
   if (tr.type === 'countdown') return countdownValue(goal, todayIso);
-  if (tr.type === 'daycount') return dayCountValue(goal);
+  if (tr.type === 'daycount') return dayCountValue(goal, todayIso);
   if (tr.type === 'decreasing') return Math.round(decreasingWeightedAverage(tr, todayIso) * 100);
   // Must sit above the weightedAverage fallback: an aggregate carries no
   // entries of its own, but may still have dormant ones from a previous type

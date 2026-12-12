@@ -5,6 +5,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [3.14.0] — 2026-12-11
+
+### Fixed
+- **A finished year now keeps the scores it finished with.** Every habit-style goal was scored by looking back over the last few weeks or months from *today*, which is right while a year is running and wrong the moment it ends: come back to 2026 in July 2027 and its scoring window had slid entirely past the end of December, so a 3x/week goal you kept all year read 0% and an Avoid goal you broke every week read 100%. Each year's goals are now read as of that year's own end, so looking back at a past year shows what it actually was. This is recomputed rather than filed away, so correcting a day in a finished year still works and still moves its score.
+- **A goal from a finished year no longer nags.** "You're behind pace — log something today" has nobody to tell in a year that's over, but a goal that ended short of its target kept saying it indefinitely, including in the daily summary notification and the bell, for any past year whose deadline markers you had ever switched on by hand. Pace reminders now stop at the end of the year they belong to. A deadline you actually missed still shows as missed — that one doesn't expire.
+- **Day-count goals no longer keep climbing after their year is over.** Logging a day in 2027 against a 2026 goal counted toward the 2026 total. Days logged after a year ends no longer count toward it.
+- **Exporting a past year as Markdown printed the decayed scores**, for the same reason the screen did. It now prints the year's own final scores.
+- **A past year's analytics agreed with nothing.** The charts already stopped at 31 December, but the headline percentage above them, its trend deltas and the Score page's explanation were all still measured from today — so the number, the breakdown meant to explain it and the chart underneath told three different stories. They now all read as of the year's end.
+
+### Changed
+- **The last few days of December no longer count against a week-based goal's final score.** A week-scored goal freezes at the year's last complete Sunday rather than at 31 December, because the leftover stub (1–6 days) is the single heaviest-weighted period in the score — a 3x/week goal frozen on a Thursday would otherwise keep a 0-of-3 week as its permanent last word. Those days still count normally while the year is actually running; a score can therefore shift slightly as the year turns, with nothing logged.
+- **Holding the progress bar on a finished year's goal logs that year's last day**, not today — the row is showing that year's final window, so writing into the current one would have read as a tap that did nothing.
+- **Internal, no visible change:** the rule for "what date should this year's goals be read at" lives in one place (`app/utils/as-of.js`), the same way deadline visibility already does, rather than being re-derived at each of the ~30 places that score a goal.
+
+---
+
 ## [3.13.1] — 2026-11-22
 
 ### Fixed

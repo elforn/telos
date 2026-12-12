@@ -11,6 +11,7 @@ import {
   PERIOD_WINDOW,
 } from './tracking.js';
 import { resolveMember, memberKey, memberWeight } from './aggregate.js';
+import { asOfForGoal } from './as-of.js';
 
 // ── Page list ────────────────────────────────────────────────────────────
 // The analytics view's own internal pages, in display order. The "Score"
@@ -162,7 +163,10 @@ export function aggregateValueAt(goal, goals, iso, seen = new Set(), cache = new
 
     const value = isAggregate(member)
       ? aggregateValueAt(member, goals, iso, nextSeen, cache)
-      : percentValueAt(member, iso);
+      // Clamped to the member's own year, same reasoning as compute()'s own
+      // per-member clamp in aggregate.js: a sample date past a member's
+      // year end has to read that member frozen, not decayed.
+      : percentValueAt(member, asOfForGoal(ref.year, member, iso));
     if (value === undefined) continue; // no data at this date yet
 
     const weight = memberWeight(ref);

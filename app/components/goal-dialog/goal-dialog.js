@@ -18,6 +18,7 @@ import { todayISO } from '../../utils/today-iso.js';
 import { swatches } from '../../utils/color-palette.js';
 import { optionRowStyles } from '../../utils/option-row.js';
 import { AGGREGATE_WEIGHT_LIMITS, memberKey, memberWeight, goalsFromEntries, computeAggregate } from '../../utils/aggregate.js';
+import { asOfForGoal } from '../../utils/as-of.js';
 
 const SECTIONS  = ['capstone', 'milestones', 'wow', 'focus'];
 const SNAPSHOT_KEY = 'telos:snapshot.new-goal';
@@ -62,6 +63,14 @@ class GoalDialog extends AppElement {
   }
 
   // ── Public API ────────────────────────────────────────────────────────────
+
+  // The date this dialog's readouts are taken at: today while the edited
+  // goal's year runs, that year's freeze date once it has closed (see
+  // app/utils/as-of.js). _fromYear is the year the goal is filed under,
+  // which is the year that governs it — not necessarily the viewed one.
+  _at() {
+    return asOfForGoal(this._fromYear, this._goal);
+  }
 
   open(goal = null, { year, section } = {}) {
     this._fromYear    = year    ?? String(this.currentYear);
@@ -2549,7 +2558,8 @@ class GoalDialog extends AppElement {
       this._trackingSummary.hidden = true;
       return;
     }
-    const percent = percentValue(goal);
+    const asOf = this._at();
+    const percent = percentValue(goal, asOf);
     this._trackingSummary.hidden = false;
     this._trackingSummary.replaceChildren();
 
@@ -2568,19 +2578,19 @@ class GoalDialog extends AppElement {
     if (tr.type === 'monthly') {
       this._trackingSummary.textContent = t('goal-dialog.tracking-summary-prefix-weekly')
         + t('goal-dialog.tracking-summary-monthly', {
-          count: currentPeriodCount(tr), target: tr.target, percent,
+          count: currentPeriodCount(tr, asOf), target: tr.target, percent,
         });
       return;
     }
     if (tr.type === 'decreasing') {
       this._trackingSummary.textContent = t('goal-dialog.tracking-summary-prefix-decreasing')
         + t('goal-dialog.tracking-summary-decreasing', {
-          count: currentAllowanceSpent(goal), target: tr.target, percent,
+          count: currentAllowanceSpent(goal, asOf), target: tr.target, percent,
         });
       return;
     }
     if (tr.type === 'countdown') {
-      const days = countdownDaysRemaining(goal) ?? 0;
+      const days = countdownDaysRemaining(goal, asOf) ?? 0;
       this._trackingSummary.textContent = t('goal-dialog.tracking-summary-prefix-countdown')
         + t('goal-dialog.tracking-summary-countdown', { days, percent });
       return;
@@ -2588,7 +2598,10 @@ class GoalDialog extends AppElement {
     if (tr.type === 'daycount') {
       this._trackingSummary.textContent = t('goal-dialog.tracking-summary-prefix-daycount')
         + t('goal-dialog.tracking-summary-daycount', {
-          count: tr.entries?.length ?? 0, target: tr.target, percent,
+          // Counted up to the as-of date, so the count and the percentage
+          // beside it agree in a closed year (dayCountValue applies the same
+          // ceiling — see tracking.js).
+          count: (tr.entries ?? []).filter(e => e <= asOf).length, target: tr.target, percent,
         });
       return;
     }
@@ -2600,7 +2613,7 @@ class GoalDialog extends AppElement {
       const prefix = document.createElement('span');
       prefix.textContent = t('goal-dialog.tracking-summary-prefix-days');
       this._trackingSummary.appendChild(prefix);
-      this._trackingSummary.appendChild(buildDayStrip(scheduledDayStates(goal, todayISO(), tr.reminderDays)));
+      this._trackingSummary.appendChild(buildDayStrip(scheduledDayStates(goal, asOf, tr.reminderDays)));
       const suffix = document.createElement('span');
       suffix.textContent = ` ${t('goal-dialog.tracking-summary-days-suffix', { percent })}`;
       this._trackingSummary.appendChild(suffix);
@@ -2608,7 +2621,7 @@ class GoalDialog extends AppElement {
     }
     this._trackingSummary.textContent = t('goal-dialog.tracking-summary-prefix-weekly')
       + t('goal-dialog.tracking-summary-weekly', {
-        count: currentPeriodCount(tr), target: tr.target, percent,
+        count: currentPeriodCount(tr, asOf), target: tr.target, percent,
       });
   }
 
@@ -2839,7 +2852,11 @@ class GoalDialog extends AppElement {
     return (goal.tracking.members ?? []).flatMap(ref => {
       const entry = this._resolveMember(ref);
       if (!entry) return [];
-      return [{ title: entry.goal.title ?? '', pct: percentValue(entry.goal), weight: ref.weight ?? minWeight }];
+      // Each member read at its own year's as-of date, not this goal's:
+      // members are cross-year by design (see aggregate.js's own per-member
+      // clamp in compute()).
+      const pct = percentValue(entry.goal, asOfForGoal(entry.year, entry.goal));
+      return [{ title: entry.goal.title ?? '', pct, weight: ref.weight ?? minWeight }];
     });
   }
 
@@ -2892,7 +2909,7 @@ class GoalDialog extends AppElement {
 
       const pct = document.createElement('span');
       pct.className = 'member-pct';
-      pct.textContent = `${percentValue(entry.goal)}%`;
+      pct.textContent = `${percentValue(entry.goal, asOfForGoal(entry.year, entry.goal))}%`;
 
       // The same .count-chip + stacked mini-stepper cluster the times-per-
       // week/month and Avoid-allowance rows use, so there is one

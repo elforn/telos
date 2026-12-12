@@ -1585,3 +1585,62 @@ describe('goal-item — aggregate rows', () => {
     expect(el.shadowRoot.querySelector('.pct-label').textContent).toBe('1 goal');
   });
 });
+
+// ── asOf: a closed year's row holds the score it ended on ──────────────────
+// The row is handed its as-of date by home-page.js (see app/utils/as-of.js);
+// these specs drive that property directly, which is also how the component
+// stays testable with no store and no year of its own.
+describe('goal-item — asOf', () => {
+  // 2025's last full ISO week is Mon 22nd – Sun 28th December, so that year
+  // freezes at FROZEN below with its target met in the heaviest-weighted
+  // period of its own window. The date has to be a genuinely past one: the
+  // row reads "is this frozen" as "does my asOf trail real today" (see
+  // isFrozen in as-of.js), so a future date would score as asked while
+  // still counting as live.
+  const FROZEN = '2025-12-28';
+  const weekly = () => ({
+    id: 'g1', title: 'Run',
+    tracking: { type: 'weekly', target: 3, entries: ['2025-12-22', '2025-12-24', '2025-12-26'] },
+  });
+  const fillWidth = el => el.shadowRoot.querySelector('.fill').style.width;
+
+  it('decays to 0% when read live long after the year, and holds with asOf set', () => {
+    const live = mount(weekly());
+    expect(fillWidth(live)).toBe('0%');
+
+    const frozen = mount(weekly());
+    frozen.asOf = FROZEN;
+    expect(fillWidth(frozen)).not.toBe('0%');
+  });
+
+  it('re-renders when asOf changes after mount', () => {
+    const el = mount(weekly());
+    const before = fillWidth(el);
+    el.asOf = FROZEN;
+    expect(fillWidth(el)).not.toBe(before);
+  });
+
+  it('suppresses pace urgency for a closed year but keeps a lapsed deadline', () => {
+    // Behind on pace with no deadline: the row must say nothing at all,
+    // rather than claim a "log something today" urgency nobody can act on.
+    // reminderDays is what opts a goal into pace urgency in the first place,
+    // so without it this would assert nothing (see frequency-urgency.js).
+    const paceGoal = { ...weekly(), tracking: { type: 'weekly', target: 7, entries: [], reminderDays: 'any' } };
+    expect(mount(paceGoal).dataset.urgency).not.toBe('none'); // live: genuinely behind
+
+    const frozen = mount(paceGoal);
+    frozen.asOf = FROZEN;
+    expect(frozen.dataset.urgency).toBe('none');
+    expect(frozen.hasAttribute('data-failed')).toBe(false);
+
+    // A dueDate that really has passed is a fact that doesn't expire, and is
+    // read at real today regardless of the frozen score beside it.
+    const due = mount({ ...weekly(), dueDate: isoDaysFromNow(-3) });
+    due.asOf = FROZEN;
+    expect(due.dataset.urgency).toBe('overdue');
+  });
+
+  it('defaults to real today when never set, so the component stands alone', () => {
+    expect(fillWidth(mount(weekly()))).toBe('0%');
+  });
+});

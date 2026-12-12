@@ -51,6 +51,7 @@
 // one write behind and force an iterate-to-fixpoint loop. Don't "optimise"
 // that recursion away.
 import { percentValue, isAggregate } from './tracking.js';
+import { asOfForGoal } from './as-of.js';
 import { todayISO } from './today-iso.js';
 
 // A weight the stepper can actually reach. 9 is high enough to say "this one
@@ -120,7 +121,14 @@ function compute(goal, goals, todayIso, seen, cache) {
       pct = nested.value;
       if (nested.cyclic) cyclic = true;
     } else {
-      pct = percentValue(member, todayIso);
+      // Scored at the member's OWN year's as-of date, not the group's.
+      // Members are cross-year by design (memberKey carries the year), so a
+      // 2026 group holding a 2025 goal has to read that goal frozen at the
+      // end of 2025 while anything of its own still runs live — one shared
+      // date for the whole walk would either thaw the old member or freeze
+      // the current one. A nested aggregate needs no year here: its value
+      // comes from its own members' refs, one level down.
+      pct = percentValue(member, asOfForGoal(ref.year, member, todayIso));
     }
     weighted += pct * weight;
     weightSum += weight;

@@ -20,6 +20,7 @@ import { icons } from '../icons.js';
 import { tagColor } from '../utils/tag-color.js';
 import { matchesGoalDateBucket } from '../utils/frequency-urgency.js';
 import { yearDeadlinesLevel } from '../utils/deadline-visibility.js';
+import { asOfForGoal, isFrozen } from '../utils/as-of.js';
 import { percentValue, setPercent, clearPercentAt, logEntry, unlogEntry, isLoggedOn, isActiveForUrgency, resetProgress } from '../utils/tracking.js';
 import { filterBarStyles, filterBarMarkup } from '../utils/filter-bar.js';
 import { buildGoalHandoff, buildYearHandoff, shareHandoff } from '../utils/handoff.js';
@@ -1110,7 +1111,7 @@ class HomePage extends AppElement {
     this._onGoalExportConfirm = async e => {
       if (!this._exportGoal) return;
       const { metadata, notes } = e.detail;
-      const md = exportGoalMarkdown(this._exportGoal, { metadata, notes });
+      const md = exportGoalMarkdown(this._exportGoal, { metadata, notes, year: this._year });
       try {
         const result = await shareMarkdown(md, this._exportGoal.title);
         if (result === 'copied') toast(t('export.copied'), 'success');
@@ -1185,11 +1186,19 @@ class HomePage extends AppElement {
     this._mutateSection(section, list => list.map(g => g.id === id ? setPercent(g, percentage) : g));
   }
 
-  // Toggles *today's* entry — the row's own hold gesture only ever touches today.
+  // Toggles *today's* entry — the row's own hold gesture only ever touches
+  // today, except in a year that has closed, where it touches that year's
+  // freeze date instead. The row is already showing the frozen window, so
+  // writing real today there would land outside it and read as a tap that
+  // did nothing at all; this keeps the gesture's write and the row's own
+  // reads on the same date. Editing a closed year stays allowed on purpose —
+  // that is the whole advantage of recomputing over storing a final score.
   _toggleEntry(section, id) {
-    this._mutateSection(section, list => list.map(g =>
-      g.id === id ? (isLoggedOn(g) ? unlogEntry(g) : logEntry(g)) : g
-    ));
+    this._mutateSection(section, list => list.map(g => {
+      if (g.id !== id) return g;
+      const iso = this._asOf(g);
+      return isLoggedOn(g, iso) ? unlogEntry(g, iso) : logEntry(g, iso);
+    }));
   }
 
   // Toggles an arbitrary date's entry — the edit dialog's "Fix a day" strip.
@@ -1399,7 +1408,7 @@ class HomePage extends AppElement {
       // Non-archived goals with state filter: check progress-based states (OR logic)
       const progressStates = [...states].filter(s => s !== 'archived');
       if (progressStates.length > 0) {
-        const pct = percentValue(goal);
+        const pct = percentValue(goal, this._asOf(goal));
         const gstate = pct === 100 ? 'done' : pct === 0 ? 'not-started' : 'ongoing';
         if (!progressStates.includes(gstate)) return false;
       } else {
@@ -1426,8 +1435,16 @@ class HomePage extends AppElement {
       // isActiveForUrgency, not `percentValue < 100`, so a countdown or Avoid
       // goal sitting at 100% isn't gated out before its bucket is computed.
       // Both halves are required for the pills to actually mirror the markers.
-      const active = isActiveForUrgency(goal);
-      if (![...dates].some(key => matchesGoalDateBucket(key, goal, active))) return false;
+      // Read at the goal's own as-of date, so a closed year's pills keep
+      // mirroring what its rows actually show rather than the decayed
+      // reading real today would give.
+      const asOf = this._asOf(goal);
+      const active = isActiveForUrgency(goal, asOf);
+      // Pace suppressed for a closed year, exactly as goal-item's own row
+      // does it — otherwise the pills would surface a pace-overdue the row
+      // itself no longer shows.
+      const pacing = active && !isFrozen(asOf);
+      if (![...dates].some(key => matchesGoalDateBucket(key, goal, active, undefined, pacing))) return false;
     }
     return true;
   }
@@ -1469,9 +1486,18 @@ class HomePage extends AppElement {
 
   // ── Render ────────────────────────────────────────────────────────────────
 
+  // The date this page's goals are read at: today while this year runs, its
+  // freeze date once it has closed (see app/utils/as-of.js). Per-goal
+  // because the freeze date is type-dependent — the week-scored types stop
+  // at the year's last Sunday, everything else at Dec 31.
+  _asOf(goal) {
+    return asOfForGoal(this._year, goal);
+  }
+
   _renderList(container, items) {
     syncChildren(container, items, 'goal-item', (el, goal) => {
       el.goal = goal;
+      el.asOf = this._asOf(goal);
       el.deadlinesLevel = this._deadlinesLevel;
       el.tagsVisible = this._tagsVisible;
     }, { getElId: el => el._goal?.id });

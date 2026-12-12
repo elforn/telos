@@ -567,10 +567,19 @@ export function frequencyRowUrgencyOf(goal, active, todayIso = todayISO()) {
 // different question and is deliberately not what a filter or a skim view
 // should surface. goal-item.js still computes both itself, since it is the
 // one place that genuinely needs the two side by side.
-export function goalUrgencyOf(goal, active, todayIso = todayISO()) {
+//
+// `pacingActive` gates the pace half alone, and defaults to `active` so
+// every existing caller is unchanged. It exists for one case: a goal whose
+// year has closed (see app/utils/as-of.js). Pace urgency is prospective —
+// "log something today or fall behind" — so in a year nobody can act on it
+// is pure noise, and a goal that ended the year short of target would
+// otherwise read overdue forever and keep feeding the notification digest.
+// The dueDate half deliberately still computes: a deadline that was missed
+// stays missed.
+export function goalUrgencyOf(goal, active, todayIso = todayISO(), pacingActive = active) {
   return mostUrgent([
     urgencyOf(goal?.dueDate, active, todayIso),
-    frequencyUrgencyOf(goal, active, todayIso),
+    frequencyUrgencyOf(goal, pacingActive, todayIso),
   ]);
 }
 
@@ -587,7 +596,7 @@ export function goalUrgencyOf(goal, active, todayIso = todayISO()) {
 // deadline on it. So such a goal now matches both its pace-derived dated
 // pill and 'none' — the pills are OR-combined and independently selectable,
 // so that reads correctly either way round.
-export function matchesGoalDateBucket(key, goal, active, todayIso = todayISO()) {
+export function matchesGoalDateBucket(key, goal, active, todayIso = todayISO(), pacingActive = active) {
   if (key === 'none') return !goal?.dueDate;
-  return bucketMatchesKey(key, goalUrgencyOf(goal, active, todayIso));
+  return bucketMatchesKey(key, goalUrgencyOf(goal, active, todayIso, pacingActive));
 }

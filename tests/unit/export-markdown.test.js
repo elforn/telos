@@ -449,3 +449,37 @@ describe('exportItemsMarkdown (multi-select)', () => {
     expect(out).not.toContain('Running shoes');
   });
 });
+
+// Exporting a past year has to print the scores that year ended on — read
+// live, its weekly goals would all be 0% and its Avoid goals all 100%,
+// since percentValue's window has long since slid off the end of it.
+// See app/utils/as-of.js.
+describe('exportGoalsMarkdown — a closed year exports frozen scores', () => {
+  // 2025's last full ISO week is Mon 22nd – Sun 28th December, so that year
+  // freezes at 2025-12-28 with its target met in the heaviest-weighted
+  // period of its own window.
+  const weekly = {
+    id: 'w1', title: 'Run', tags: [],
+    tracking: { type: 'weekly', target: 3, entries: ['2025-12-22', '2025-12-24', '2025-12-26'] },
+  };
+  const goals = { capstone: [weekly], milestones: [], wow: [], focus: [] };
+
+  it('prints a non-zero percentage for a closed year', () => {
+    const out = exportGoalsMarkdown(goals, 2025, { metadata: true });
+    expect(out).not.toContain('[0%]');
+  });
+
+  it('prints the same percentage in the notes layout', () => {
+    const list = exportGoalsMarkdown(goals, 2025, { metadata: true });
+    const block = exportGoalsMarkdown(goals, 2025, { metadata: true, notes: true });
+    const pct = list.match(/\[(\d+)%\]/)[1];
+    expect(block).toContain(`[${pct}%]`);
+  });
+
+  it('a single-goal export freezes only when told which year the goal is from', () => {
+    const withYear = exportGoalMarkdown(weekly, { metadata: true, year: 2025 });
+    const without  = exportGoalMarkdown(weekly, { metadata: true });
+    expect(withYear).not.toContain('[0%]');
+    expect(without).toContain('[0%]');
+  });
+});

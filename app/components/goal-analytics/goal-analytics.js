@@ -13,6 +13,7 @@ import {
   slipStates, slipDatesByState, firstRecordIso, naturalUnitFor,
 } from '../../utils/goal-analytics.js';
 import { urgencyOf } from '../../utils/urgency.js';
+import { asOfForGoal } from '../../utils/as-of.js';
 import { attachScrollClaim, dominantAxis } from '../../../_lib/core/scroll-claim.js';
 import { septagonWedgePath, septagonWedgeState, septagonWedgeCentroid } from '../goal-item/goal-item.js';
 
@@ -923,6 +924,21 @@ class GoalAnalytics extends AppElement {
   }
   get year() { return this._year; }
 
+  // The date the "as of now" readouts are taken at: today while this goal's
+  // year runs, that year's freeze date once it has closed (see
+  // app/utils/as-of.js). Used by the Overview hero number and trend deltas
+  // and by the Score page's window — a closed year has to explain the score
+  // it ended on, not the decayed one real today would compute from an empty
+  // window.
+  //
+  // Deliberately NOT used by the Activity/Streaks pages: those are history
+  // views, and _span already clamps their calendar range to 31 December, so
+  // anchoring them here would only lop the last few days off a past year's
+  // calendar (the week-scored types freeze on the year's final Sunday).
+  _at() {
+    return asOfForGoal(this._year, this._goal);
+  }
+
   // The inclusive calendar range the Activity page's two full-history charts
   // cover: 1 January of the year being viewed through today, or through 31
   // December once that year is over — a past year shows exactly that year
@@ -1039,7 +1055,7 @@ class GoalAnalytics extends AppElement {
     const sel = this.shadowRoot.querySelector('#tf-progress');
     sel?.addEventListener('change', () => {
       this._tfProgress = sel.value;
-      this._swapCardBody('progress-body', this._progressBody(this._goal, todayISO()));
+      this._swapCardBody('progress-body', this._progressBody(this._goal, this._at()));
     });
   }
 
@@ -1049,7 +1065,7 @@ class GoalAnalytics extends AppElement {
     const perf = this.shadowRoot.querySelector('#tf-perf');
     perf?.addEventListener('change', () => {
       this._tfPerf = perf.value;
-      this._swapCardBody('perf-body', this._consistencyBody(this._goal, todayISO()));
+      this._swapCardBody('perf-body', this._consistencyBody(this._goal, this._at()));
       this._syncScrollable('perf-scroll');
     });
   }
@@ -1388,7 +1404,7 @@ class GoalAnalytics extends AppElement {
   // Four cards, each built by its own method below. This one owns only the
   // hero number and the page's assembly order.
   _renderOverview(goal) {
-    const todayIso = todayISO();
+    const todayIso = this._at();
     const current = this._valueNow(goal, todayIso);
     // Countdown gets no trend section and no pace callout. Its percentage is
     // the calendar running down — nothing else feeds it — so every trend
@@ -1763,7 +1779,7 @@ class GoalAnalytics extends AppElement {
 
   // ── Score ────────────────────────────────────────────────────────────────
   _renderScore(goal) {
-    const todayIso = todayISO();
+    const todayIso = this._at();
     const window = PERIOD_WINDOW[goal.tracking.type];
     const unit = naturalUnitFor(goal);
 

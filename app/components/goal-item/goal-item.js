@@ -14,6 +14,8 @@ import {
   countdownDaysRemaining, recentDots, recentWeekStates, isLoggedOn, currentPeriodCount,
   isActiveForUrgency,
 } from '../../utils/tracking.js';
+import { todayISO } from '../../utils/today-iso.js';
+import { isFrozen } from '../../utils/as-of.js';
 
 const DRAG_100_INSET = 7;         // px shaved off the drag-to-set-% denominator so the last few px of the bar aren't needed to reach 100 — the fill/UI itself is untouched, only how far a drag has to travel
 const DRAG_100_INSET_MAX = 28;    // px — the inset grows toward this ceiling the faster the drag is moving, so a fast flick to the end reaches 100 sooner than a slow, deliberate drag would
@@ -134,8 +136,8 @@ export function septagonWedgeState(day) { return day.future ? 'future' : day.sta
 // count/target clause _buildAriaLabel builds alongside this. Empty string
 // (nothing appended) when recentDots trims away all history, e.g. a fresh
 // goal.
-export function freqHistoryClause(goal) {
-  const history = recentDots(goal).slice(0, -1);
+export function freqHistoryClause(goal, todayIso = todayISO()) {
+  const history = recentDots(goal, todayIso).slice(0, -1);
   if (!history.length) return '';
   const words = history.map(d => t(`goal-item.freq-history-${d.state}`)).join(', ');
   return t(`goal-item.freq-history-${goal.tracking.type}`, { history: words });
@@ -147,8 +149,8 @@ export function freqHistoryClause(goal) {
 // within/over split — that allowance nuance is a visual-glance detail on
 // the septagon itself, not worth a second reading here. Unlike recentDots,
 // recentWeekStates is never trimmed, so this is never empty.
-export function decrHistoryClause(goal) {
-  const weekHistory = recentWeekStates(goal).slice(0, -1);
+export function decrHistoryClause(goal, todayIso = todayISO()) {
+  const weekHistory = recentWeekStates(goal, todayIso).slice(0, -1);
   if (!weekHistory.length) return '';
   const words = weekHistory.map(week => {
     const slips = week.filter(d => d.state !== 'clean' && !d.future).length;
@@ -267,6 +269,10 @@ const SEPTAGON_RING_POINTS = Array.from({ length: SEPTAGON_SIDES }, (_, i) => {
 }).join(' ');
 
 class GoalItem extends Gestures(AppElement) {
+  // Every date-dependent read in this file goes through here, never
+  // todayISO() directly — see the asOf setter below.
+  get _at() { return this._asOf ?? todayISO(); }
+
   set goal(value) {
     this._goal = value;
     if (this.shadowRoot) this._update();
@@ -283,6 +289,20 @@ class GoalItem extends Gestures(AppElement) {
   // behaviour unchanged.
   set deadlinesLevel(value) {
     this._deadlinesLevel = value;
+    if (this.shadowRoot) this._update();
+  }
+
+  // The date this row should be read AT, rather than at real today —
+  // home-page.js resolves it from the goal's year and pushes it in, the same
+  // property-in arrangement deadlinesLevel above uses. It is today while the
+  // goal's year runs and the year's freeze date forever after, so a closed
+  // year's row keeps the score, strip and counts it ended on instead of
+  // decaying (or, for Avoid, inflating) as the scoring window slides off the
+  // end of December. See app/utils/as-of.js. Absent defaults to real today,
+  // so the component still stands alone in tests and in any caller that
+  // doesn't know a year.
+  set asOf(value) {
+    this._asOf = value;
     if (this.shadowRoot) this._update();
   }
 
@@ -1318,7 +1338,7 @@ class GoalItem extends Gestures(AppElement) {
       // CLAUDE.md's countdown section for why the number counts down while
       // the bar fills up.
       this._pctLabel.hidden = false;
-      const days = countdownDaysRemaining(this._goal);
+      const days = countdownDaysRemaining(this._goal, this._at);
       this._pctLabel.textContent = days === null
         ? t('goal-item.countdown-days-unset')
         : t('goal-item.countdown-days', { count: days });
@@ -1444,18 +1464,18 @@ class GoalItem extends Gestures(AppElement) {
     let label = urgency === 'none' ? title : t('goal-item.duedate-aria', { title, when: t(`urgency.${urgency}`) });
     if (isFreq) {
       const { type, target } = this._goal.tracking;
-      const count = currentPeriodCount(this._goal.tracking);
+      const count = currentPeriodCount(this._goal.tracking, this._at);
       label = t(`goal-item.freq-aria-${type}`, { title: label, count, target });
-      if (isLoggedOn(this._goal)) label += t('goal-item.freq-logged-suffix');
-      label += freqHistoryClause(this._goal);
+      if (isLoggedOn(this._goal, this._at)) label += t('goal-item.freq-logged-suffix');
+      label += freqHistoryClause(this._goal, this._at);
     } else if (isDecr) {
       const { target } = this._goal.tracking;
-      const count = currentPeriodCount(this._goal.tracking);
+      const count = currentPeriodCount(this._goal.tracking, this._at);
       label = t('goal-item.decr-aria', { title: label, pct: this._pct, count, target });
-      if (isLoggedOn(this._goal)) label += t('goal-item.decr-logged-suffix');
-      label += decrHistoryClause(this._goal);
+      if (isLoggedOn(this._goal, this._at)) label += t('goal-item.decr-logged-suffix');
+      label += decrHistoryClause(this._goal, this._at);
     } else if (isCntdn) {
-      const days = countdownDaysRemaining(this._goal) ?? 0;
+      const days = countdownDaysRemaining(this._goal, this._at) ?? 0;
       label = t('goal-item.countdown-aria', { title: label, pct: this._pct, days });
     } else if (isAggregate(this._goal)) {
       // The member count is what the row's visible label says, so the
@@ -1468,9 +1488,12 @@ class GoalItem extends Gestures(AppElement) {
       // itself is already the whole running total rather than one period's.
       const { target, entries } = this._goal.tracking;
       label = t('goal-item.daycount-aria', {
-        title: label, count: entries?.length ?? 0, target, pct: this._pct,
+        // Counted up to this row's as-of date so the count and the
+        // percentage announced beside it agree in a closed year —
+        // dayCountValue applies the same ceiling (see tracking.js).
+        title: label, count: (entries ?? []).filter(e => e <= this._at).length, target, pct: this._pct,
       });
-      if (isLoggedOn(this._goal)) label += t('goal-item.freq-logged-suffix');
+      if (isLoggedOn(this._goal, this._at)) label += t('goal-item.freq-logged-suffix');
     }
     // data-failed (full-row-red) is a separate mechanism from the icon's own
     // urgency and can be true while urgency reads something milder (e.g. a
@@ -1492,7 +1515,7 @@ class GoalItem extends Gestures(AppElement) {
     const isEntry = isEntryBased(this._goal);
     const isDecr = isDecreasing(this._goal);
     const isCntdn = isCountdown(this._goal);
-    const pct = percentValue(this._goal);
+    const pct = percentValue(this._goal, this._at);
     const prevPct = this._pct;
     this._pct = Math.max(0, pct);
     const title = this._goal?.title ?? '';
@@ -1509,7 +1532,7 @@ class GoalItem extends Gestures(AppElement) {
     // date onward and an Avoid goal reads 100% whenever it is behaving, so
     // the plain score check silenced this row's marker for both types in
     // exactly the window it existed to flag.
-    const active = isActiveForUrgency(this._goal);
+    const active = isActiveForUrgency(this._goal, this._at);
     // TWO genuinely independent mechanisms, each with its own merge, its own
     // DOM attribute, and its own CSS — not one computed value read by both.
     // (An earlier version of this file computed a single merged bucket and
@@ -1536,11 +1559,23 @@ class GoalItem extends Gestures(AppElement) {
     // original, single-level behaviour: both mechanisms compute normally.
     const level = this._deadlinesLevel ?? 'full';
     const dueDate = this._goal?.dueDate;
+    // Pace urgency is switched off wholesale once the goal's year has closed
+    // (see isFrozen) — "log something today or fall behind" has no addressee
+    // in a year that is over, and a goal that ended the year short would
+    // otherwise claim overdue in perpetuity. The dueDate half is left alone:
+    // a missed deadline is a fact that doesn't expire, and urgencyOf reads
+    // it honestly at the frozen date just as it did live.
+    // Both halves read at REAL today, not this._at: a dueDate is an
+    // absolute calendar fact regardless of which year the goal is filed
+    // under, and pace needs no frozen date because a closed year switches
+    // it off outright (above). Only `active` above — which is score-derived
+    // — takes the as-of date.
+    const pacing = active && !isFrozen(this._asOf);
     const iconUrgency = level === 'off'
       ? 'none'
-      : mostUrgent([urgencyOf(dueDate, active), frequencyUrgencyOf(this._goal, active)]);
+      : mostUrgent([urgencyOf(dueDate, active), frequencyUrgencyOf(this._goal, pacing)]);
     const failed = level === 'full'
-      && mostUrgent([urgencyOf(dueDate, active), frequencyRowUrgencyOf(this._goal, active)]) === 'overdue';
+      && mostUrgent([urgencyOf(dueDate, active), frequencyRowUrgencyOf(this._goal, pacing)]) === 'overdue';
     this._title.textContent = title;
 
     this._bar.setAttribute('aria-label', this._buildAriaLabel({ isFreq, isDecr, isCntdn, title, urgency: iconUrgency, failed }));
@@ -1588,7 +1623,7 @@ class GoalItem extends Gestures(AppElement) {
       this._bar.removeAttribute('aria-valuemin');
       this._bar.removeAttribute('aria-valuemax');
       this._bar.removeAttribute('aria-valuenow');
-      this._bar.setAttribute('aria-pressed', String(isLoggedOn(this._goal)));
+      this._bar.setAttribute('aria-pressed', String(isLoggedOn(this._goal, this._at)));
     } else {
       this._bar.setAttribute('aria-valuemin', '0');
       this._bar.setAttribute('aria-valuemax', '100');
@@ -1629,7 +1664,7 @@ class GoalItem extends Gestures(AppElement) {
     if (!this._dayCountToken) return;
     const count = this._goal?.tracking?.entries?.length ?? 0;
     this._dayCountNum.textContent = String(count);
-    this._dayCountToken.classList.toggle('logged', isLoggedOn(this._goal));
+    this._dayCountToken.classList.toggle('logged', isLoggedOn(this._goal, this._at));
   }
 
   // Builds the wedge-fill SVG for one septagon: 7 <path> wedges (see
@@ -1689,7 +1724,7 @@ class GoalItem extends Gestures(AppElement) {
   // row below, since the row only re-renders on real state changes, not
   // per-frame.
   _renderSeptagonStrip() {
-    const weeks = recentWeekStates(this._goal);
+    const weeks = recentWeekStates(this._goal, this._at);
     const nodes = weeks.map((days, wi) => {
       const isCurrent = wi === weeks.length - 1;
       const el = document.createElement('span');
@@ -1711,7 +1746,7 @@ class GoalItem extends Gestures(AppElement) {
     });
     this._septagonStrip.replaceChildren(...nodes);
 
-    const logged = isLoggedOn(this._goal);
+    const logged = isLoggedOn(this._goal, this._at);
     nodes[nodes.length - 1].classList.toggle('logged', logged);
     if (this._wasLoggedToday !== undefined && logged && !this._wasLoggedToday) this._logTick();
     this._wasLoggedToday = logged;
@@ -1725,7 +1760,7 @@ class GoalItem extends Gestures(AppElement) {
   // assumptions here on purpose — the trim/window sizing lives entirely in
   // tracking.js, this component just renders however many dots come back.
   _renderFreqCluster() {
-    const dots = recentDots(this._goal);
+    const dots = recentDots(this._goal, this._at);
     const history = dots.slice(0, -1);
     const today = dots[dots.length - 1];
 
@@ -1744,7 +1779,7 @@ class GoalItem extends Gestures(AppElement) {
     const rx = TODAY_RING_RX[this._goal.tracking.type];
     this._freqRing.setAttribute('rx', rx);
 
-    const logged = isLoggedOn(this._goal);
+    const logged = isLoggedOn(this._goal, this._at);
     this._freqToday.classList.toggle('logged', logged);
     if (this._wasLoggedToday !== undefined && logged && !this._wasLoggedToday) this._logTick();
     this._wasLoggedToday = logged;

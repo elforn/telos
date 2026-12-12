@@ -19,6 +19,7 @@ import { AppElement } from '../../../_lib/core/app-element.js';
 import { t } from '../../../_lib/core/strings.js';
 import { percentValue } from '../../utils/tracking.js';
 import { memberKey, wouldCycle, goalsFromEntries } from '../../utils/aggregate.js';
+import { asOfForGoal } from '../../utils/as-of.js';
 import { attachListboxKeys } from '../../utils/listbox-keys.js';
 import '../../../_lib/modules/modal-dialog/modal-dialog.js';
 
@@ -383,7 +384,9 @@ class GoalPickerDialog extends AppElement {
 
     const pct = document.createElement('span');
     pct.className = 'row-pct';
-    pct.textContent = `${percentValue(c.goal)}%`;
+    // Each candidate read at its own year's as-of date — the picker spans
+    // every year, so a closed one must show the score it ended on.
+    pct.textContent = `${percentValue(c.goal, asOfForGoal(c.year, c.goal))}%`;
 
     const check = document.createElement('span');
     check.className = 'row-check';

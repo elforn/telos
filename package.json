@@ -1,6 +1,6 @@
 {
   "name": "Telos",
-  "version": "3.13.1",
+  "version": "3.14.0",
   "type": "module",
   "scripts": {
     "build": "node utils/build.js",

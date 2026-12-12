@@ -337,3 +337,42 @@ describe('upcoming — collectHiddenUrgent (the exact inverse gating of collectU
     vi.useRealTimers();
   });
 });
+
+// ── Closed years ──────────────────────────────────────────────────────────
+// Pace urgency is prospective — "log something today or fall behind" — so a
+// year nobody can act on contributes none of it, no matter what deadline
+// level it has stored. A lapsed dueDate is the opposite: an absolute
+// calendar fact that stays true. See app/utils/as-of.js.
+describe('upcoming — a closed year contributes no pace urgency', () => {
+  // Nothing ever logged against an every-day goal: maximally behind on pace,
+  // with no dueDate anywhere near it.
+  const behind = { id: 'p1', title: 'Behind', tracking: { type: 'weekly', target: 7, entries: [], reminderDays: 'any' } };
+  const yearWith = g => ({ capstone: [g], milestones: [], wow: [], focus: [] });
+
+  it('surfaces a pace-behind goal in the running year', () => {
+    const goals = { [String(new Date().getFullYear())]: yearWith(behind) };
+    const { overdue, today } = collectUpcoming({ goals, lists: [] });
+    expect([...overdue, ...today].map(e => e.id)).toContain('p1');
+  });
+
+  it('drops the same goal once its year has closed, even at deadline level full', () => {
+    const goals = { '2025': yearWith(behind) };
+    const { overdue, today, tomorrow } = collectUpcoming({
+      goals, lists: [], goalsDeadlinesVisible: { '2025': 'full' },
+    });
+    expect([...overdue, ...today, ...tomorrow]).toHaveLength(0);
+  });
+
+  it('still surfaces a closed year\'s lapsed deadline — a missed due date does not expire', () => {
+    const goals = { '2025': yearWith({ ...behind, dueDate: isoDaysFromNow(-5) }) };
+    const { overdue } = collectUpcoming({ goals, lists: [], goalsDeadlinesVisible: { '2025': 'full' } });
+    expect(overdue.map(e => e.id)).toEqual(['p1']);
+    // The detail is the deadline's own, not a pace shortfall's.
+    expect(overdue[0].detail).toEqual({ kind: 'overdue', days: 5 });
+  });
+
+  it('keeps a closed year out of the hidden-items roll-up on pace grounds too', () => {
+    const goals = { '2025': yearWith(behind) };
+    expect(collectHiddenUrgent({ goals, lists: [], goalsDeadlinesVisible: { '2025': 'off' } })).toHaveLength(0);
+  });
+});

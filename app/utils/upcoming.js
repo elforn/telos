@@ -10,6 +10,7 @@ import { urgencyOf, daysUntil } from './urgency.js';
 import { isActiveForUrgency } from './tracking.js';
 import { goalUrgencyOf, frequencyMissedDetail } from './frequency-urgency.js';
 import { yearDeadlinesLevel, listDeadlinesVisible } from './deadline-visibility.js';
+import { asOfForGoal, isFrozen } from './as-of.js';
 
 const GOAL_SECTIONS = ['capstone', 'milestones', 'wow', 'focus'];
 
@@ -21,11 +22,11 @@ const GOAL_SECTIONS = ['capstone', 'milestones', 'wow', 'focus'];
 // goal with an overdue dueDate is showing that as the more legible reason,
 // even if it's also behind on pace; only reaches for the frequency detail
 // once the dueDate itself isn't the overdue one.
-function goalDetail(goal, active) {
+function goalDetail(goal, active, pacingActive) {
   if (urgencyOf(goal.dueDate, active) === 'overdue') {
     return { kind: 'overdue', days: -daysUntil(goal.dueDate) };
   }
-  return frequencyMissedDetail(goal, active);
+  return frequencyMissedDetail(goal, pacingActive);
 }
 
 // List items have no frequency tracking at all (only goals track
@@ -70,11 +71,29 @@ export function collectUpcoming({ goals, lists, goalsDeadlinesVisible, listsDead
     for (const section of GOAL_SECTIONS) {
       for (const goal of yg?.[section] ?? []) {
         if (goal.archived) continue;
-        const active = isActiveForUrgency(goal);
+        // Two different dates, deliberately:
+        //
+        // `active` is score-derived, so it reads at the goal's own year's
+        // as-of date — a weekly goal frozen at 100% for a closed year is
+        // finished and has no urgency left, where real today would show it
+        // decayed back below 100 and "active" again.
+        //
+        // Urgency itself still reads at real today. A dueDate is an
+        // absolute calendar fact that doesn't care which year the goal is
+        // filed under (a 2025 goal can carry a 2026 deadline, and it passes
+        // when it passes), and pace urgency doesn't need a frozen date
+        // because for a closed year it is switched off outright — see
+        // goalUrgencyOf's `pacingActive` and app/utils/as-of.js. That gate
+        // is what keeps a closed year out of the digest, the bell badge and
+        // this dialog on pace grounds, independent of whatever deadline
+        // level the year happens to have stored.
+        const asOf = asOfForGoal(year, goal);
+        const active = isActiveForUrgency(goal, asOf);
+        const pacing = active && !isFrozen(asOf);
         const entry = { kind: 'goal', id: goal.id, title: goal.title, year, section };
-        const detail = goalDetail(goal, active);
+        const detail = goalDetail(goal, active, pacing);
         if (detail) entry.detail = detail;
-        const bucket = goalUrgencyOf(goal, active);
+        const bucket = goalUrgencyOf(goal, active, undefined, pacing);
         if (bucket === 'overdue') overdue.push(entry);
         else if (bucket === 'today') today.push(entry);
         else if (bucket === 'tomorrow') tomorrow.push(entry);
@@ -131,8 +150,9 @@ export function collectHiddenUrgent({ goals, lists, goalsDeadlinesVisible, lists
     for (const section of GOAL_SECTIONS) {
       for (const goal of yg?.[section] ?? []) {
         if (!yearHidden && !goal.archived) continue;
-        const active = isActiveForUrgency(goal);
-        const bucket = goalUrgencyOf(goal, active);
+        const asOf = asOfForGoal(year, goal);
+        const active = isActiveForUrgency(goal, asOf);
+        const bucket = goalUrgencyOf(goal, active, undefined, active && !isFrozen(asOf));
         if (bucket === 'overdue' || bucket === 'today') {
           const entry = { kind: 'goal', id: goal.id, title: goal.title, year, section };
           if (goal.archived) entry.archived = true;
