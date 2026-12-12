@@ -671,4 +671,46 @@ test.describe('Aggregate goal persistence', () => {
     expect(r.label).toBe('1 goal');
     expect(r.members).toHaveLength(1); // not pruned on the write path
   });
+  // A closed year's scores are computed at that year's own as-of date (see
+  // app/utils/as-of.js), and the boot reconciliation is the one place that
+  // could quietly undo it: it recomputes every group's aggValue and writes
+  // the result back to IDB, so a member read at real today instead of at its
+  // own year's freeze date would persist a decayed number over a frozen one.
+  // Only a cold reload exercises that whole chain.
+  test("a closed year's frozen member score survives the boot reconciliation", async ({ page }) => {
+    const past = String(currentYear - 1);
+    await page.goto(`/${past}`);
+    await waitForHomePage(page);
+    // Target met in the last ISO week wholly inside that year (Mon-Sun), the
+    // heaviest-weighted period of its own window — so the frozen reading is
+    // well above zero, while reading it live months later is exactly zero.
+    const lastFullWeek = (() => {
+      const dec31 = new Date(Number(past), 11, 31);
+      const sunday = new Date(Number(past), 11, 31 - dec31.getDay());
+      const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      return [6, 4, 2].map(back => iso(new Date(sunday.getFullYear(), sunday.getMonth(), sunday.getDate() - back)));
+    })();
+
+    await seed(page, {
+      [past]: {
+        capstone: [{ id: 'grp', title: 'Last year group', tags: [], tracking: {
+          type: 'aggregate', members: [{ year: past, section: 'focus', goalId: 'w1' }],
+        } }],
+        milestones: [], wow: [],
+        focus: [{ id: 'w1', title: 'Ran all year', tags: [], tracking: {
+          type: 'weekly', target: 3, entries: lastFullWeek,
+        } }],
+      },
+    });
+    await page.reload();
+    await waitForHomePage(page);
+
+    const member = await readRow(page, 'w1');
+    const group  = await readRow(page, 'grp');
+    // The member holds the score it ended the year on rather than decaying to 0.
+    expect(parseInt(member.fill, 10)).toBeGreaterThan(0);
+    // And the value the reconciler persisted agrees with it, which is only
+    // true if it read the member at the member's own year's as-of date.
+    expect(group.aggValue).toBe(parseInt(member.fill, 10));
+  });
 });
